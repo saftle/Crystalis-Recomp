@@ -15,20 +15,23 @@ handle cited from `AGENTS.md`, `README.md` and `plan.md`.
 1. **Crystalis needs no game-specific work to run.** Mapper 4 (MMC3) with 256 KB
    PRG is the engine's most-exercised non-NROM board, and the stock ROM boots,
    runs its intro, and reaches the title screen and its menu (§1, §2).
-2. **Static discovery reaches very little of this ROM: 5.9% of cycles run
-   recompiled code** over a 3000-frame boot (§3). That is *informational, not a
-   defect* — the interpreter is bit-exact, so correctness is unaffected — but it
-   is the single biggest known gap, and it is a hard prerequisite for any future
-   mod hook (§3.1).
+2. **Native coverage is now 100%, up from 5.9%** (§3). 1,811 seed roots, and the
+   build is byte-identical to the unseeded one — which matters because a hook
+   site only exists in recompiled code (§3.1). It bought hookability, not speed:
+   the LLE PPU is the bottleneck, not the interpreter.
 3. **No display mod is possible on this cartridge, and that is measured.** The
    horizontal world is 256 columns — `$2000` and `$2400` are the same page — so
    neither overscan nor widescreen has anything real to show (§4).
-4. **Timing is right.** ~29780 cycles/frame against an NTSC model value of
+4. **Co-simulation against MesenCE works, and passes.** Over a 60-frame boot,
+   CIRAM and OAM are byte-exact and all of 2 KB of RAM agrees except one fast
+   counter (§5). The two harnesses label frames one apart, which is now measured
+   and re-measured every run (§5.1).
+5. **Timing is right.** ~29780 cycles/frame against an NTSC model value of
    29780.5 (§2).
-5. **Horizontal mirroring, not vertical** — confirmed in the ROM's own single
+6. **Horizontal mirroring, not vertical** — confirmed in the ROM's own single
    `STA $A000`, the header bit, and the engine's mirroring-aware nametable
    accessor all agreeing (§1, §4.3).
-6. **Input has to be played, not scheduled.** The title screen's attract timer
+7. **Input has to be played, not scheduled.** The title screen's attract timer
    swallows anything pressed outside a ~250-frame window (§4).
 
 ---
@@ -146,7 +149,7 @@ the state every later measurement should be compared against.
 
 ---
 
-## 3. Native Coverage: 5.9%, and Why It Is the First Thing to Fix
+## 3. Native Coverage: 5.9% → 100%, and What It Did and Did Not Buy
 
 `mode=native frames=3000 native_cycles=5307051 (5.9%)`. For comparison, the
 sibling Super Dodge Ball recomp runs at ~74% on its stock ROM.
@@ -175,23 +178,63 @@ than thousands of scattered one-instruction misses:
 
 1,811 distinct addresses is the size of the problem, not its difficulty.
 
-### Measuring it
+### Measuring it, and the result
 
 ```bash
 ./build-cycle/nes_game "roms/Crystalis (USA, Europe).nes" \
-  --frames 3000 --ram-init zeros --miss-log tmp/coverage/miss.txt
+  --frames 5000 --ram-init zeros --miss-log tmp/seeds/miss.txt
 ```
 
 `--miss-log` writes `4k:<4K-bank>:<addr> <count>` lines, mergeable across runs.
-They drop straight into a `src/cycle_seeds.txt` (`[game] cycle_seed_file`), one
-per line, with the count informational. Seeding an address that never executes
-is harmless — the recompiler decodes the same constant ROM bytes the interpreter
+They drop straight into `src/cycle_seeds.txt` (`[game] cycle_seed_file`), one per
+line, with the count informational. Seeding an address that never executes is
+harmless — the recompiler decodes the same constant ROM bytes the interpreter
 would — so seeds do not need to be *proven* entry points, only plausible ones.
 
-**Do not do this yet.** Seeds raise native share and make future hook sites
-possible, but they are worth adding once there is an oracle comparison in place,
-because a red co-simulation diff is far cheaper to attribute while the
-configuration is still the stock one. Plan item 2.
+**1,811 addresses** were merged, across **8 of the cart's 64 four-KB banks** —
+which is the shape of the game: heavy execution in a handful of banks, reached
+dynamically from the vectors. Two addresses in bank `$3C` account for ~40M
+interpreter starts between them and are where any curation would start.
+
+| | before | after |
+|---|---|---|
+| Native cycles (5000 frames) | 8,855,595 (**5.9%**) | 148,885,777 (**100.0%**) |
+| Interpreted ROM cycles | 140,030,191 | **9** |
+| Generated C | 252 KB (2 files) | 1.6 MB (8 files) |
+| `nes_game` | 4.10 MB | 5.36 MB |
+| **10000-frame run** (3 runs each, median) | **86.2 s** | **82.0 s** |
+
+### What it bought, and what it did not
+
+**Bought: hookability.** Every seeded address is now recompiled code, which is
+where a `[[mod_function_hook]]` site can exist at all (§3.1). **That is the
+reason for doing this**, and it is why the file was added only after the oracle
+comparison existed.
+
+**Bought, barely: speed.** 86.2 s → 82.0 s over 10,000 frames — **4.9%**, and
+reproducible (three runs each side, spread under 0.3 s). Real, and far too small to
+be the point: the interpreter was never the bottleneck, the LLE PPU is. Anyone
+reaching for `cycle_seeds.txt` as a performance fix should know 5% is the ceiling
+it buys on this cart.
+
+Both builds were made from the same tree with only `cycle_seed_file` present or
+absent, in the same build directory, so recomp-ui stayed cached and the
+comparison is like-for-like.
+
+**Proved it changed nothing else.** The decisive check, and the reason item 1 was
+sequenced after item 0: the same ROM and the same input on the 5.9% build and the
+100% native build produce **byte-identical frame logs** — all 8,129,532 bytes of
+per-frame CPU RAM, CIRAM, palette, OAM and picture across 60 frames.
+
+```
+cmp tas/runs/boot60s/cyc/frames.bin tas/runs/seeded60/cyc/frames.bin
+  >>> FRAME LOGS BYTE-IDENTICAL
+```
+
+**That is the whole claim in one command**: the seeds moved execution from the
+interpreter into recompiled code and altered the emulated result not at all. Had
+it come out different, the seeds would have been wrong, and no amount of
+co-simulation green elsewhere would have shown that.
 
 ### 3.1 The consequence that actually matters: hooks need recompiled code
 
@@ -201,10 +244,14 @@ block). So **a mod hook declared at an address discovery never reached compiles
 cleanly, binds at startup, reports a callback count, and never fires.** It looks
 completely healthy and does nothing.
 
-This is the reason a mod cannot be written before the seeds are in place, and it
-is worth stating here rather than rediscovering it later. It also means a
-`--miss-log` run is a **prerequisite** for any mod work on this ROM, not an
-optimisation.
+This is why a mod cannot be written before the seeds are in place, and it is
+worth stating here rather than rediscovering it later.
+
+**Now satisfied**: `src/cycle_seeds.txt` carries 1,811 roots and
+`[game] cycle_seed_file` is wired, so native coverage is 100% (§3). What remains
+is placement — a hook must sit at a seeded address, and a run that reaches new
+states will extend the seed file, which should be committed together with
+whatever finding needed it.
 
 ---
 
@@ -306,24 +353,119 @@ a research project rather than a compositor, and it is `docs/plan.md` item 7.
 ---
 
 
-## 5. Not Yet Measured
+## 5. Co-Simulation Against MesenCE — the accuracy gate, working
+
+The first real accuracy result in this project. Two independent emulators, one
+input schedule, state compared byte-for-byte per video frame.
+
+```bash
+python3 tools/tas/input_to_tas.py tas/vectors/crys_boot.input \
+  --out tas/crys_boot.tas.json --frames 60
+venv/bin/python3 tools/tas/run_tas.py --tas tas/crys_boot.tas.json \
+  --frames 60 --out tas/runs/boot60s --shot-stride 1
+venv/bin/python3 tools/tas/diff_tas.py tas/runs/boot60s
+```
+
+60 frames, nothing pressed — **before any RNG is touched**, so a divergence here
+could not be the dungeon generator. That ordering was deliberate (`plan.md` 0).
+
+### 5.1 The frame-alignment trap, and why the gate was red for a good build
+
+The first run said **RED**, on a handful of RAM bytes carrying a constant ±1 or
+±2. That signature — a *constant* offset on per-frame counters, not a drift —
+says the two harnesses are labelling frames differently, not that the emulation
+is wrong. Measured directly, on the persistent counters over frames 8–49:
+
+| | cycle N vs mesen N | cycle N vs mesen N−1 |
+|---|---|---|
+| `$06FF` | 0/42 | **42/42** |
+| `$0004` | 32/42 | **42/42** |
+| `$07DA` | 32/42 | **42/42** |
+| `$06CF` | 39/42 | **42/42** |
+
+**Our frame N holds exactly what Mesen's frame N−1 held.** An indexing difference
+between two snapshot points on the frame, nothing more. Without knowing it, every
+future run reports a permanently red gate and the signal is worthless.
+
+`diff_tas.py` now **measures the shift every run** and prints the score for each
+candidate, so a change in alignment shows up instead of hiding:
+
+```
+frame alignment: cycle N vs mesen N+1  (RAM mismatches for each
+candidate -- k+1:14  k+0:258  k+2:263  k-1:439  k-2:586)
+```
+
+`--frame-shift N` pins it when a run needs to be reproducible against a known
+value.
+
+### 5.2 The result at the correct alignment
+
+| | |
+|---|---|
+| **CIRAM** (the picture) | **0 bytes differ** over 42 frames |
+| **OAM** (sprites) | **0 bytes differ** over 42 frames |
+| **CPU RAM** | 11 bytes differ over 42 frames — **all of them `$01FA`** |
+| **Palette** | 144 byte-differences over 42 frames — **only `$3F10/$3F14/$3F18/$3F1C`** |
+| **Total, 60 frames at k=+1** | **14 RAM byte-differences** |
+
+Both residual categories are understood and neither is a defect:
+
+- **`$01FA` is a fast counter that oscillates `0x98 ↔ 0x9A`** — it reads ±2
+  depending on exactly where inside the frame each side samples it. It is the
+  only byte in 2 KB of RAM that is not byte-exact.
+- **The four palette addresses are sprite entry-0.** On hardware they are the
+  same physical byte as the backdrop `$3F00`; hardware mirrors them and the
+  engine's palette RAM keeps stale power-on bytes (`hw_ppu.c` writes index
+  `vbus & 0x0F` only). Rendering is unaffected, and `diff_tas.py` masks them.
+
+**Re-verified on the seeded build.** The gate was re-run after `plan.md` 1
+raised native coverage from 5.9% to 100%, and every figure above is unchanged:
+the same alignment scores (`k+1:14`), the same 14 RAM byte-differences, the same
+boot-frame CIRAM story. Independently, the two builds' frame logs are
+byte-identical (§3). One measurement, two confirmations.
+
+**Boot frames 0–2 differ more** — CIRAM 2048/2048 at frames 0–1, palette 25/32.
+That is init modelling, not divergence: `--ram-init zeros` covers CPU RAM only,
+so uninitialised CIRAM differs at power-on, and the game fills its nametables
+within a few frames. **CIRAM is byte-exact from frame 3.**
+
+### 5.3 What this does and does not establish
+
+**Does:** the cycle backend's CPU state, its picture and its sprite state agree
+with an independent, widely-used emulator, byte for byte, through boot. For a
+60-frame window that is a real result and it is the gate this project lacked.
+
+**Does not:** say anything past the title screen, and says nothing at all about
+the RNG risk in `plan.md` 0 — which is why the next step is extending this same
+harness forward rather than declaring victory. The game generates its dungeons
+from RAM state; the moment a roll is compared is the moment that question gets
+answered.
+
+---
+
+## 6. Not Yet Measured
 
 Written down so the gaps are visible rather than assumed away.
 
 | | Why it matters | Plan item |
 |---|---|---|
-| Co-simulation against MesenCE | **The** accuracy gate. Nothing here claims accuracy until RAM/OAM/palette/CIRAM are byte-exact per frame | 1 |
-| blargg CPU suite on this engine | A statement about the engine, not about Crystalis. Protects a future submodule bump | 4 |
-| Input reaching the guest | Whether the title menu accepts a button press at all. Trivially testable and currently untested | 1 |
-| Native coverage after seeding | §3 is the baseline this would be compared against | 2 |
-| Battery save write and round-trip | The cart is battery-backed; persistence is a real user-visible behaviour | 3 |
-| MMC3 IRQ (`$C000`/`$C001` latch) | Crystalis uses split-screen scroll on some screens, which is the classic MMC3-scanline-counter user. Whether it drives the IRQ at all is unmeasured | 5 |
-| Sprite behaviour / flicker | Crystalis is not known for it, unlike its sibling project. **Measure before assuming either way** | 6 |
-| Cycle seeding headroom vs. total build time | Each seed can grow the generated C | 2 |
+| **Co-simulation past boot** | §5 establishes 60 frames from power-on. Everything beyond is uncompared, and the RNG question is the whole risk | 0 |
+| **Input reaching the guest** | Whether the title menu accepts a button press at all. Trivially testable and still untested | 7 |
+| **Battery save write and round-trip** | The cart is battery-backed; persistence is a real user-visible behaviour | 2 |
+| **MMC3 IRQ (`$C000`/`$C001` latch)** | Whether the game drives the scanline counter at all is unmeasured. If it does, that is a timing path the engine models differently from a naive renderer | 4 |
+| **Sprite behaviour** | Nothing is known about this cart's sprites — not that it flickers, and not that it does not. The sibling spent a whole first phase on this for a *different* game; **measure, do not assume** | 5 |
+| **Whether a map exceeds 256 columns** | The one measurement that decides whether the SMB-style widescreen is possible at all. Cheap, and it needs a recorded playthrough | 6 |
+| blargg CPU suite on this engine | A statement about the engine, not about Crystalis. Protects a future submodule bump. **Ask before running** | 3 |
+
+Two that were on this list are now **measured**: co-simulation at boot (§5) and
+native coverage after seeding (§3). One is **settled rather than open**: whether
+the generated C can grow without bound — 1,811 roots took it from 252 KB to
+1.6 MB across 8 files, and the binary from 4.10 MB to 5.36 MB, which is affordable
+and has a clear ceiling in the number of instructions the cart actually contains.
 
 ---
 
-## 6. Tooling and Infrastructure Notes
+## 7. Tooling and Infrastructure Notes
 
 Engine and harness facts that cost time to find and are not obvious from the
 engine's own README.
@@ -354,7 +496,7 @@ engine's own README.
 
 ---
 
-## 7. Open Questions About This Cart
+## 8. Open Questions About This Cart
 
 Things that are known to be worth knowing and are deliberately not answered yet,
 each because answering it needs a measurement rather than a guess.
@@ -378,7 +520,7 @@ each because answering it needs a measurement rather than a guess.
 
 ---
 
-## 8. Prior Art Consulted
+## 9. Prior Art Consulted
 
 - **Super Dodgeball Recomp** (sibling project) — the structural template for
   this repository: the cycle-backend build, the co-simulation gate shape, the

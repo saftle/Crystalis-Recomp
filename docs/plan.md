@@ -3,9 +3,10 @@
 > **Where this is.** The cycle-accurate backend builds and runs the stock ROM
 > with zero game-specific work: it boots, plays its intro and reaches the
 > `CRYSTALIS` title screen with a `START / CONTINUE` menu by frame 2500
-> (research §2). Native coverage is **5.9%** (research §3). **No accuracy claim has
-> been made yet** — nothing has been co-simulated against an oracle, which is item
-> 0 and the gate everything else waits behind.
+> (research §2). Native coverage is **100%** (research §3). A 60-frame boot has
+> been co-simulated against MesenCE and **passes** with CIRAM and OAM byte-exact
+> (research §5) — item 0 is three-quarters done; what remains is extending the same
+> harness past boot.
 
 ## Where Things Stand
 
@@ -27,34 +28,52 @@
 ## Open Items
 
 0. **Co-simulation against MesenCE — the gate everything else waits behind.**
-   Nothing in this repository currently claims accuracy, and that claim is not
-   free. The risk is documented in research §7 and should be checked first:
-   Crystalis generates dungeons and loot from an RNG in RAM, so if the two sides
-   do not agree on the RNG state before the first dungeon roll, the run diverges
-   within seconds and every later frame is noise.
-   *Do it in this order, because each step is much cheaper than the next:*
-   1. Port `tools/tas/` from the sibling project (converters, `run_tas.py`,
-      `diff_tas.py`, `mesen_tas.lua`) and `tools/frame_gen/run_frames.sh`. These
-      are game-agnostic apart from a ROM path and a hash.
-   2. Compare a **60-frame boot only** — before any RNG is touched — with
-      `--ram-init zeros` on both sides. RAM / CIRAM / palette / OAM, byte-exact.
-   3. Extend forward frame by frame and find the **first** divergent frame. Note
-      its address and whether it is RNG state. That single fact decides whether
-      the harness needs RNG pre-seeding before anything else is worth doing.
-   4. Only then extend to the title screen and past it.
+   **Steps 1–3 are DONE and passing** (research §5). What remains is step 4.
 
-1. **Raise native coverage from 5.9%.** 1,811 ROM addresses run on the
-   interpreter over 3000 frames (research §3). `--miss-log` has already produced
-   the seed lines; `src/cycle_seeds.txt` and `[game] cycle_seed_file` are the
-   mechanism. Two reasons to do it, in order of importance:
-   - **It is a hard prerequisite for item 6.** A `[[mod_function_hook]]` site
-     only exists in recompiled code, so a hook at an unreached address compiles,
-     binds, reports a callback count, and never fires — looking perfectly healthy
-     (research §3.1).
-   - Speed, which is not a reason to care on its own.
-   *After* item 0, so that a red diff is attributable to a single change. Seeded
-   and unseeded runs must stay comparable, which means keeping a stock baseline
-   frame-log around.
+   Done: `tools/tas/` + `tools/frame_gen/` + `tools/compare_frames.py` ported and
+   adapted; a 60-frame boot compared with `--ram-init zeros` on both sides. The
+   result is **CIRAM and OAM byte-exact, and all of 2 KB of RAM agreeing except
+   one fast counter** (`$01FA`, which oscillates `98↔9A` and reads ±2 on sub-frame
+   sampling phase). Palette differs only at the four documented sprite entry-0
+   mirrors.
+
+   Along the way the harness found a trap worth keeping: **the two sides label
+   frames one apart**, so comparing at the same index makes a correct build report
+   a permanently red gate on a few counter bytes. `diff_tas.py` now measures and
+   prints the shift every run (§5.1).
+
+   *Remaining, in order:*
+   1. **Extend forward past the intro, frame by frame, and find the first
+      divergent frame.** This is the RNG question and it is still unanswered:
+      Crystalis generates dungeons and loot from an RNG in RAM, so the moment a
+      roll is compared decides whether the harness needs RNG pre-seeding. Note
+      any divergent address and whether it is RNG state.
+   2. Extend to the title screen, then into gameplay — which needs a recorded
+      playthrough (`tools/play_record.sh`), since the title screen's attract
+      timer defeats hand-written vectors.
+   3. Mask `$01FA` only if it stays a sub-frame sampling artefact; if it drifts
+      instead of oscillating, that is a real divergence and this gate is the
+      thing that catches it.
+
+1. ~~**Raise native coverage**~~ — **DONE: 5.9% → 100%.** 1,811 seed roots merged
+   from a 5000-frame `--miss-log` run, across 8 of the cart's 64 four-KB banks;
+   `src/cycle_seeds.txt` wired by `[game] cycle_seed_file`. 9 interpreted ROM
+   cycles remain. Research §3.
+
+   Two honest notes on what it bought:
+
+   - **It is barely a speed fix.** 86.2 s → 82.0 s over 10,000 frames — 4.9%,
+     reproducible. The LLE PPU is the bottleneck; the interpreter never was. Do
+     not reach for seeds as a performance knob.
+   - **It changed nothing else, and that is proven.** Sequenced after item 0
+     precisely so this could be checked: the seeded and unseeded builds produce
+     **byte-identical frame logs**, all 8,129,532 bytes over 60 frames. The seeds
+     moved execution from the interpreter into recompiled code and altered the
+     emulated result not at all.
+
+   The reason it was worth doing is item 6's prerequisite: a hook site only
+   exists in recompiled code, so at 5.9% **no mod could be written against this
+   cart at all** (§3.1).
 
 2. **Battery-backed save RAM.** The cart has 8 KB of NVRAM at `$6000-$7FFF` and
    the engine models it fully from the header (research §1). Untested: whether

@@ -3,11 +3,20 @@ name = "crystalis-recomp"
 version = "0.1.0"
 description = "Crystalis (NES) static recompilation via NESRecomp, cycle-accurate backend"
 requires-python = ">=3.10"
+# What tools/ actually imports. Kept minimal and real on purpose: a dependency
+# that is never imported cannot be missing at run time, and the venv is meant to
+# be reproducible from this file alone.
+#
+#   Pillow, numpy  tools/compare_frames.py and the co-simulation gate
+#                  (tools/tas/) — image and palette-index handling
+#
+# nesasm / capstone / py65 are deliberately NOT listed. tools/dis65.py is a
+# dependency-free 6502 disassembler for exactly this reason, py65 needs an MPU
+# device instance anyway, and capstone has no NES memory-map awareness. Add them
+# only when something imports them.
 dependencies = [
-    "nesasm>=0.0.8",
-    "lexical>=0.0.3",
-    "capstone>=5.0.7",
-    "py65>=1.2.0",
+    "Pillow>=10.2.0",
+    "numpy>=1.26.4",
 ]
 
 [build-system]
@@ -23,10 +32,6 @@ require-hashes = false
 # Defaults for tools/blargg/run_blargg.py (CLI flags override all of these).
 # roms_dir is relative to the repo root.
 #
-# Note: this venv's pip has historically been broken, so these dependencies may
-# never actually install. `tools/dis65.py` deliberately has no dependencies at
-# all for that reason, and system python3 (Pillow + numpy) is what the frame and
-# image tooling uses. Do not mix the two interpreters.
 [tool.blargg]
 roms_dir = "external/nes-test-roms"
 max_frames = 3600

@@ -34,9 +34,13 @@ if ! command -v dotnet &>/dev/null; then echo "NOTE: .NET SDK not found — need
 if [ "${DEPS_OK}" = "0" ]; then echo ""; echo "Install the missing dependencies and re-run setup.sh."; exit 1; fi
 
 # ---- Virtual environment ----
-# Optional: only the round-trip tooling uses it. Never recreated once it exists,
-# and pip has historically been broken in this venv — both are AGENTS.md rules,
-# so a failure here is reported and the game build continues regardless.
+# The interpreter for everything in tools/. NOT optional: the co-simulation gate
+# (tools/tas/) needs Pillow and numpy, and system python3 carries older versions
+# of both — so a script that passes under one can fail under the other. One
+# interpreter, used everywhere, is the whole point.
+#
+# Never recreated once it exists (AGENTS.md), and never installed into system
+# python3.
 if [ ! -d "${VENV_DIR}" ]; then
     echo ""
     echo "Creating virtual environment at ${VENV_DIR}..."
@@ -44,12 +48,14 @@ if [ ! -d "${VENV_DIR}" ]; then
 fi
 
 echo ""
-echo "Installing Python dependencies (non-fatal — venv pip is often broken)..."
-if "${PYTHON_BIN}" -m pip install --upgrade pip 2>&1 | tail -1 \
-  && "${PYTHON_BIN}" -m pip install -e "${SCRIPT_DIR}" 2>&1 | tail -1; then
-    echo "Python tooling installed (nesasm). System python3 is still the one for Pillow/numpy scripts."
+echo "Installing Python dependencies into the venv..."
+if "${PYTHON_BIN}" -m pip install --upgrade pip >/dev/null 2>&1 \
+  && "${PYTHON_BIN}" -m pip install -e "${SCRIPT_DIR}" >/dev/null 2>&1; then
+    echo "  Pillow + numpy installed. Use ${VENV_DIR}/bin/python3 for tools/."
 else
-    echo "WARNING: pip install failed — continuing. Game build unaffected; round-trip tooling unavailable."
+    echo "WARNING: pip install failed — continuing."
+    echo "         The game still builds and runs; the co-simulation harness"
+    echo "         (tools/tas/) will not work without Pillow and numpy."
 fi
 
 # ---- NESRecomp submodule (pinned; never floated) ----

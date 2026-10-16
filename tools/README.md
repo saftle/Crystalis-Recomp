@@ -69,10 +69,13 @@ Three traps, all recorded because each presents as "Mesen produced nothing":
 
 ## Rules for anything added here
 
-- **System `python3` (Pillow + numpy) for image work; `venv/bin/python3` for
-  `nesasm` only.** Never mix them. The venv's pip is broken, so any dependency
-  declared in `pyproject.toml` may genuinely not be there — prefer
-  dependency-free.
+- **`venv/bin/python3` for everything here.** It is the one interpreter, with
+  Pillow and numpy installed. System `python3` also has both, at *older* versions,
+  so a script that passes under one can fail under the other — never mix them in a
+  single command, and do not conclude a tool is broken before trying it under the
+  venv.
+- **`tools/dis65.py` stays dependency-free on purpose**, so a broken venv can
+  never stop someone confirming an address.
 - **Every third-party addition records provenance at add time** (who made it,
   under what licence, and how redistribution is avoided). Code goes in
   `NOTICE.md`; test data goes in the nearest README. Not as later cleanup.

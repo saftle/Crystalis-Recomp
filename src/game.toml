@@ -20,18 +20,20 @@
 output_prefix = "Crystalis_(USA,_Europe)"
 name = "Crystalis (USA, Europe)"
 
+# Discovery roots merged from a --miss-log run. NOT needed for correctness --
+# anything the interpreter runs is still bit-exact, so native share is an
+# informational speed figure and never a gate.
+#
+# It is here because a [[mod_function_hook]] site only exists in RECOMPILED code,
+# so a hook at an address discovery never reaches compiles, binds, reports a
+# callback count, and never fires. Seeded addresses become hookable. That is the
+# whole reason for the file; docs/research.md 3.1 has the detail.
+#
+# Measured with:
+#   nes_game ROM --frames 5000 --ram-init zeros --miss-log seeds.txt
+cycle_seed_file = "cycle_seeds.txt"
+
 # Deliberately absent, and each absence is a finding waiting to be made:
-#
-#   cycle_seed_file = "cycle_seeds.txt"
-#       Recompiler discovery roots, merged from a --miss-log run. The stock ROM
-#       needs none for correctness — anything the interpreter runs is still
-#       bit-exact, just slower, and native share is informational, never a
-#       gate. It becomes required the moment a [[mod_function_hook]] site lands
-#       in code static discovery never walks: a hook site only exists in
-#       recompiled code, so a hook in interpreted code compiles, binds, and
-#       never fires. Measure first with:
-#
-#           nes_game ROM --frames 3000 --input VECTOR --miss-log seeds.txt
 #
 #   [[mod_function_hook]] sites
 #       Content-keyed (length + crc32) subroutine hooks for mods. Never key a
@@ -42,7 +44,9 @@ name = "Crystalis (USA, Europe)"
 #   cycle_inline_jsr / cycle_capture_file
 #       For subroutines called with inline arguments, and for code the game
 #       copies into RAM. Neither is a known Crystalis shape; do not add one on
-#       a guess.
+#       a guess. The run does report 14,323 interpreted RAM cycles over 5000
+#       frames while saying no capture view covers CPU RAM code -- worth a
+#       --capture-log run if a mod ever needs it, and not before.
 #
 #   [[sram_map]]
 #       NOT a battery declaration. The engine sizes and enables the 8 KB NVRAM

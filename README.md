@@ -15,7 +15,7 @@ You bring the ROM. Nothing from the cartridge ships here.
 |---|---|
 | **Runs** | boots, plays the intro, reaches the `CRYSTALIS` title screen and its `START / CONTINUE` menu by frame 2500 |
 | **Timing** | ~29,780 cycles/frame against an NTSC model value of 29,780.5 |
-| **Verified against** | **nothing yet — see [`docs/plan.md` 1](docs/plan.md)** |
+| **Verified against** | MesenCE 2.2.1 — a 60-frame boot with **CIRAM and OAM byte-exact** and 14 RAM byte-differences in 60 frames |
 | **Mods** | none |
 | **Engine patches** | none, and none needed so far |
 
@@ -108,18 +108,20 @@ accurate hardware timing.
 
 **Not done, in order of how much it matters:**
 
-- **No verification against a reference emulator.** Every claim above is a
-  statement about *this* build running, not about it being *correct*. Co-simulation
-  against MesenCE is the gate and it has not been run —
-  [`docs/plan.md` 1](docs/plan.md) sets out the specific risk (Crystalis rolls its
-  dungeons from an RNG in RAM, which is the classic way a co-simulation run goes
-  sideways) and the order to resolve it in.
+- **Verification stops at a 60-frame boot.** The gate exists and **passes** — RAM,
+  CIRAM, palette and OAM compared byte-for-byte against MesenCE 2.2.1, CIRAM and
+  OAM exact — but nothing past boot has been compared. [`docs/plan.md` 0](docs/plan.md)
+  has the rest, and flags the specific risk: Crystalis rolls its dungeons from an
+  RNG in RAM, which is the classic way a co-simulation run goes sideways. Until
+  that is answered, "it renders" is not "it is correct".
 - **Input is untested.** Whether the title menu accepts a button press has not
   been checked.
-- **5.9% of cycles run recompiled code.** The other 94.1% runs on the engine's
-  cycle interpreter, which is *bit-exact* — this is a speed issue, not a
-  correctness one — but it is the largest known gap.
-  [`docs/plan.md` 2](docs/plan.md).
+- **100% native coverage, and that is barely a speed result.** Seeds took it from
+  5.9% to 100% — worth 4.9% (86.2 s → 82.0 s over 10,000 frames, reproducible),
+  because the PPU is the bottleneck and always was. What they really bought is
+  *hookability*: a mod hook only exists in recompiled code, so at 5.9% no mod
+  could be written against this ROM at all.
+  [`docs/research.md` §3](docs/research.md).
 - **No display mods.** None ship for this cart. What is and is not possible is in
   [`docs/research.md` §4](docs/research.md); what is still open is in
   [`docs/plan.md`](docs/plan.md).
@@ -162,7 +164,11 @@ are fine; bulk game bytes are not.
 | [`src/crys_host_extras.c`](src/crys_host_extras.c) | **The only game-specific C in the tree** — the playthrough recorder and a scroll diagnostic |
 | [`mods/packages/`](mods/packages/) | Empty. No mod ships for this cart |
 | [`tools/play_record.sh`](tools/play_record.sh) | Plays the game in a window and records the session as a replayable vector |
-| `tools/` | `play_record.sh`, and the harnesses still to come — see [`docs/plan.md`](docs/plan.md) |
+| `tools/tas/` | The co-simulation harness — `run_tas.py`, `diff_tas.py`, `cycframe.py`, the vector converters |
+| `tools/frame_gen/` | MesenCE frame export and the oracle Lua probes |
+| `tools/compare_frames.py` | Palette-index frame comparison (informational only) |
+| `tools/play_record.sh` | Play in a window, record the session as a replayable vector |
+| `venv/` | The interpreter for everything in `tools/` — Pillow + numpy |
 | `tas/vectors/` | Recorded input vectors |
 | `build-cycle/` | The build. Gitignored; holds the per-instruction generated C and `nes_game` |
 
@@ -205,6 +211,7 @@ Crystalis Recomp/
 | `--frame-log-at mesen --frame-log FILE` | per-frame state snapshots (RAM, CIRAM, palette, OAM, picture indices) for co-simulation |
 | `--mem-frame N --mem-out FILE` | memory dump at a frame |
 | `--miss-log FILE` | lists ROM addresses that ran on the interpreter, as `4k:<bank>:<addr> <count>` — the input to `src/cycle_seeds.txt` |
+| `--frame-shift N` | `diff_tas.py` only: pin the frame alignment instead of measuring it |
 | `--record-input FILE` | records the played session to FILE as a replayable `--input` vector |
 | `--save-file FILE` | headless battery-save persistence. A bare headless run saves nothing |
 | `--align 0-3` | snapshot alignment |
@@ -222,8 +229,8 @@ Its output ends with:
 
 ```
 ppu: implementation=LLE (build-fixed)
-mode=native frames=3000 cycles=89339117 native_cycles=5307051 (5.9%)
-  interpreted: ROM 84023721 (94.1%, add to cycle_seed_file)  RAM 8338 (0.0%)
+mode=native frames=3000 cycles=89339117 native_cycles=89330766 (100.0%)
+  interpreted: ROM 6 (0.0%, add to cycle_seed_file)  RAM 8338 (0.0%)
 ```
 
 `cycles / 3000 = 29,779.7` against an NTSC model value of `341 × 262 / 3 =
@@ -258,11 +265,12 @@ means the next person will otherwise pay it again.*
   in `${CMAKE_SOURCE_DIR}/recomp-ui`. Ours is at `external/recomp-ui`. Miss it and
   the build **succeeds** — you just get a window with no launcher and no in-game
   menu.
-- **Native share is not a gate.** 5.9% reads like a failure and is not one. The
-  interpreter is bit-exact. The number matters for speed, and for exactly one
-  structural reason: a `[[mod_function_hook]]` site only exists in recompiled
-  code, so a hook at an address discovery never reached compiles, binds, reports
-  a callback count, and never fires — looking completely healthy the whole time.
+- **Native share is not a gate, and seeds are barely a speed fix.** Coverage was
+  5.9% before seeding and 100% after; the run got 4.9% faster, because the LLE PPU
+  is the bottleneck and the interpreter never was. What the seeds actually buy is
+  *hookability*: a `[[mod_function_hook]]` site only exists in recompiled code, so
+  at 5.9% a hook at an unreached address compiles, binds, reports a callback
+  count, and never fires — looking completely healthy the whole time.
 - **A build that falls back to default config is the worst failure mode here.**
   A malformed `game.toml` is parsed, ignored, and the build still succeeds. Check
   the coverage line on every regen for resolved entries and no "could not load

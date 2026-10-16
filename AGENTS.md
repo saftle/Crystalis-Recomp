@@ -39,15 +39,16 @@ Build: `./build_and_run.sh` (windowed) or pass host flags (`--frames`, `--input`
 |---|---|
 | Boots and runs | Yes. Intro sequence, `CRYSTALIS` title screen, `START / CONTINUE` menu by frame 2500 |
 | Cycles/frame | ~29,779.7 against an NTSC model value of 29,780.5 |
-| Native coverage | **5.9%** — 94.1% runs on the cycle interpreter (bit-exact; see the rule below) |
-| Interpreter entry points | 1,811 over a 3000-frame boot |
+| Native coverage | **100%** (was 5.9%) — 1,811 seed roots; 9 interpreted ROM cycles remain (§3) |
 | Mods | **None** — and research says none are possible (§ "Display mods") |
 | Engine patches | **None** |
-| Verified against an oracle | **No.** This is the biggest gap and it is `docs/plan.md` item 1 |
+| Verified against an oracle | **MesenCE, 60-frame boot** — CIRAM and OAM byte-exact, 14 RAM byte-differences (§ "Co-simulation") |
 
-**There is no accuracy claim anywhere in this repository, and you must not make
-one.** "It renders" is a statement about this build running. Nothing here has been
-compared to a reference emulator.
+**The accuracy claim is bounded, and the bound matters.** A 60-frame boot has
+been co-simulated against MesenCE and passes with CIRAM and OAM byte-exact (§
+"Co-simulation"). **Nothing past boot has been compared.** "It renders" is a
+statement about this build running; "it is byte-exact for 60 frames from power-on"
+is the strongest claim here, and extending it is `docs/plan.md` 0.
 
 **The sibling project at `~/Documents/Super Dodgeball Recomp/` is the structural
 template** — build layout, tooling shape, documentation conventions, verification
@@ -83,11 +84,10 @@ over as fact about Crystalis. Its `tools/` are worth porting on demand; see
 ```
 
 - **First build takes ~35 minutes** on 32 cores, nearly all recomp-ui. Not a hang.
-- **Venv**: `venv/` with `nesasm` — use `venv/bin/python3` for nesasm work only. Venv pip has been broken; never assume a dependency in `pyproject.toml` is installed.
-- **System `python3`** has Pillow + numpy — use it for frame comparison and image analysis.
-- **Never recreate `venv/`** — it is pre-configured
+- **Venv**: `venv/` carries Pillow + numpy and is the interpreter for **everything** in `tools/`.
+- **Never recreate `venv/`** — it is the one interpreter `tools/` uses
 - **Never `pip install`, `apt install`, or run any package installer without asking first**
-- **New packages go in `pyproject.toml` first** — but venv pip is broken, so verify installs work before depending on them
+- **New packages go in `pyproject.toml` first**, then `venv/bin/python3 -m pip install -e .` — and a dependency that nothing imports is one fewer thing to be missing at run time
 
 ### Build requirements that are load-bearing
 
@@ -143,7 +143,8 @@ Three options (`setup.sh` tries, in order: existing binary → clone and build �
 The run's last line reports cycles and native share:
 
 ```
-mode=native frames=3000 cycles=89339117 native_cycles=5307051 (5.9%)
+mode=native frames=3000 cycles=89339117 native_cycles=89330766 (100.0%)
+  interpreted: ROM 6 (0.0%, add to cycle_seed_file)  RAM 8338 (0.0%, ...)
 ```
 
 `cycles / frames` must land near `341 × 262 / 3 = 29780.5`. **A run that is not
@@ -172,9 +173,11 @@ looking at anything else.
 - **MesenCE binary lands at `external/mesence/Mesen`** — gitignored, fetched at
   setup. xvfb-run + a sandbox that owns the *binary and its `settings.json`* for
   headless runs (see the MesenCE section).
-- **Available Python packages**: venv holds `nesasm` only (pip broken —
-  `pyproject.toml` entries like capstone/py65 are not installed). System
-  `python3` has Pillow + numpy.
+- **One interpreter for `tools/`: `venv/bin/python3`**, with Pillow and numpy
+  installed and working. System `python3` also has Pillow + numpy at *older*
+  versions, so a script that passes under one can fail under the other — always
+  use `venv/bin/python3` for anything in `tools/`, and never mix them in one
+  command.
 - Build output is in `build-cycle/` (gitignored; windowed SDL build).
 - ROM files are gitignored and must be placed in `roms/` manually.
 - **MesenCE is the oracle** for this project, when co-simulation starts. Frame
@@ -196,30 +199,30 @@ looking at anything else.
 
 ## Known Issues (Current State)
 
-### Native coverage is 5.9%, and that is not a defect
+### Native coverage is 100%, and seeds are not a speed fix
 
-94.1% of cycles run on the engine's cycle interpreter. **The interpreter is
-bit-exact** — same PPU, same mapper, same cycle counter — so correctness is
-unaffected and the number must never be reported as a regression on its own.
+`src/cycle_seeds.txt` carries 1,811 roots from a 5000-frame `--miss-log` run and
+`[game] cycle_seed_file` is wired. 9 interpreted ROM cycles remain.
 
-It matters for two reasons, and only the first is urgent:
+**Seeds are for hookability, not speed.** 86.2 s → 82.0 s over 10,000 frames is
+**4.9%** — real, reproducible, and far too small to be the point: the LLE PPU is
+the bottleneck and the interpreter never was. Do not reach for the seed file as a
+performance knob.
 
-1. **A `[[mod_function_hook]]` site only exists in recompiled code.**
-   `hook_site_here()` returns false for an interpreter block. So a hook at an
-   address discovery never reached **compiles cleanly, binds at startup, reports a
-   non-zero callback count, and never fires.** It looks perfectly healthy and does
-   nothing. This is why `docs/plan.md` item 2 precedes any mod work.
-2. Speed. Not a reason to care by itself.
+They exist because **a `[[mod_function_hook]]` site only exists in recompiled
+code.** `hook_site_here()` returns false for an interpreter block, so a hook at
+an address discovery never reached **compiles cleanly, binds at startup, reports a
+non-zero callback count, and never fires** — looking perfectly healthy and doing
+nothing.
 
-Seeds come from `--miss-log`, which writes `4k:<4K-bank>:<addr> <count>` lines
-that drop straight into `src/cycle_seeds.txt` (referenced by `[game]
-cycle_seed_file`). The count is informational. **Seeding an address that never
-executes is harmless** — the recompiler decodes the same constant ROM bytes the
-interpreter would — so seeds need not be *proven* entry points, only plausible
-ones.
+**The proof they changed nothing else**: seeded and unseeded builds produce
+**byte-identical frame logs** (8,129,532 bytes over 60 frames). Re-run that `cmp`
+after any seed change; if it ever comes out different, the seeds are wrong and no
+amount of green elsewhere will show it.
 
-**Do not seed before the oracle comparison exists** (`docs/plan.md` item 1), so
-that a red diff is attributable to a single change.
+`--miss-log` merges across runs, so a run that reaches new states **adds** lines
+and never removes them. Commit an extension together with whatever finding needed
+it, not on its own.
 
 ### `game.toml` is nearly empty, and each absence is deliberate
 
@@ -375,22 +378,101 @@ patch exists and would be documented in `active-patches.md`. See
 - Discovery starts at the three vectors in the fixed last bank and walks static control flow. For mapper 4 the fixed slot is the last 8 KB; banks are addressed in 4 KB units in seed lines, and **the cycle backend's bank numbering differs from the legacy function-level codegen's** — do not assume a number carries over.
 - The recompiler also supports `[[mod_function_hook]]` (content-keyed subroutine hooks). **None are declared yet.**
 
+## Co-simulation against MesenCE
+
+`tools/tas/` is ported and **passes** over a 60-frame boot (research §5). The
+gate is:
+
+```bash
+venv/bin/python3 tools/tas/run_tas.py --tas tas/crys_boot.tas.json \
+  --frames 60 --out tas/runs/boot60s --shot-stride 1
+venv/bin/python3 tools/tas/diff_tas.py tas/runs/boot60s
+```
+
+### THE TRAP: the two sides label frames one apart
+
+Comparing cycle frame N against Mesen frame N reports a **permanently red gate**
+on a handful of RAM bytes carrying a constant ±1 or ±2 — on a build that is
+actually correct. That signature is a *constant* offset on per-frame counters, not
+a drift, and it means the two harnesses snapshot at different points on the frame:
+
+| | cycle N vs mesen N | cycle N vs mesen N−1 |
+|---|---|---|
+| `$06FF`, `$0004`, `$07DA`, `$06CF` | 0–39 of 42 | **42 of 42** |
+
+`diff_tas.py` measures the shift on every run and prints the score for each
+candidate, so a change in alignment is visible instead of hidden:
+
+```
+frame alignment: cycle N vs mesen N+1  (RAM mismatches for each
+candidate -- k+1:14  k+0:258  k+2:263  k-1:439  k-2:586)
+```
+
+**Do not "fix" a red co-simulation diff by editing guest-visible state, and do not
+assume the same index means the same frame.** Find the first divergent frame, and
+check whether it is a constant offset on a counter before treating it as a bug.
+
+### Known-benign residuals
+
+Masked or understood; a new one is not benign until it is understood:
+
+- **Sprite palette entry-0** — `$3F10/$3F14/$3F18/$3F1C` are the same physical byte
+  as the backdrop `$3F00` on hardware; hardware mirrors them, the engine's palette
+  RAM keeps stale power-on bytes. Rendering is unaffected. Masked in `diff_tas.py`.
+- **`$01FA`** — a fast counter oscillating `0x98 ↔ 0x9A`, read ±2 depending on
+  sub-frame sampling phase. The only byte in 2 KB of RAM not byte-exact.
+- **Boot frames 0–2 CIRAM** — `--ram-init zeros` covers CPU RAM only, so
+  uninitialised CIRAM differs at power-on. The game fills it within a few frames;
+  **CIRAM is byte-exact from frame 3.**
+
+### MesenCE invocation traps
+
+- **Never run `Mesen` bare.** It opens a GUI. Headless means `--testRunner` plus a
+  Lua script, and `--version` is not a flag.
+- **The sandbox must own the executable.** MesenCE reads `settings.json` from the
+  directory its binary sits in, **not** `$HOME`. Overriding `HOME` alone silently
+  runs the real user config. `run_frames.sh` and `run_tas.py` both copy the binary
+  plus its `.so`s and its `settings.json` into a temp dir.
+- **`xvfb-run` word-splits a program path containing spaces.** It execs via
+  `sh -c`, so this repo's own path breaks it *even when quoted*. `cd` into the
+  sandbox and run `./Mesen`. Relative ROM paths then stop resolving — pass an
+  absolute one.
+- **Check the settings, don't assume them**: `EnableTestMode`,
+  `Debug.ScriptWindow.AllowIoOsAccess`, `Debug.ScriptWindow.ScriptTimeout`,
+  and `Nes.RamPowerOnState: AllZeros` to match `--ram-init zeros`. The file has a
+  UTF-8 BOM — `json.load(..., encoding='utf-8-sig')` or it will not parse.
+
 ## Verification & Testing
 
 ### Iterative Testing Procedure
 
-After any `src/game.toml` or `CMakeLists.txt` change:
+After any `src/game.toml`, `src/cycle_seeds.txt` or `CMakeLists.txt` change:
 
-1. **Rebuild**: `cmake --build build-cycle -j$(nproc)` (configure re-triggers codegen; each revision gets its own generated dir under `build-cycle/cycle-nes_game/`)
+1. **Rebuild**: `cmake --build build-cycle -j$(nproc)`. CMake re-runs codegen when
+   `game.toml` changes, but **it does not watch `cycle_seeds.txt` on its own** — a
+   seeds-only edit needs an explicit reconfigure first (the full command is in
+   `build_and_run.sh`; the flags are ROM, GAME_CONFIG, HEADLESS=OFF,
+   NESRECOMP_RECOMP_UI and SDL2_DIR). Each revision gets its own generated dir
+   under `build-cycle/cycle-nes_game/`; a stale one is harmless and can be deleted.
+   **A build that "finishes" in under a second after a seeds change has not
+   regenerated anything** — that is the symptom, and `ls -la` on the generated
+   dir is the check.
 2. **Check the cycles/frame figure** in the run's summary line against 29,780 (§ "The cheap invariant check")
 3. **Confirm no generated C was hand-edited** — `git status --short`
+4. **Re-run the co-simulation gate** after anything that can change codegen. The
+   seeded build's byte-identical frame log (§ "Native coverage") is the check.
 
-**Known baseline**: stock ROM, no game-specific code — boots, plays its intro,
-reaches the `CRYSTALIS` title screen with a `START / CONTINUE` menu by frame 2500;
-29,779.7 cycles/frame; 5.9% native.
+**Known baselines** (both measured 2026-10-16):
 
-**There is currently no oracle gate.** Adding one is `docs/plan.md` item 1 and is
-the first substantial piece of work available.
+- **Stock, no seeds**: boots, plays its intro, reaches the `CRYSTALIS` title
+  screen with a `START / CONTINUE` menu by frame 2500; 29,779.7 cycles/frame;
+  **5.9% native**.
+- **Seeded** (current): identical, plus **100% native**, 9 interpreted ROM
+  cycles, 5.36 MB binary. 4.9% faster over 10,000 frames; the seeded and unseeded
+  frame logs are byte-identical.
+- **Co-simulation, 60-frame boot**: CIRAM and OAM byte-exact, 14 RAM
+  byte-differences in 60 frames (all `$01FA`), palette differing only at the four
+  masked sprite mirrors. Unchanged by seeding.
 
 ### Engine-change procedure (submodule bumps)
 
@@ -568,7 +650,11 @@ the third-and-a-halfth of that list.
 | `external/recomp-ui/` | Pinned launcher + in-game menu — never edit in place, never commit in it |
 | `external/mesence/` | MesenCE oracle (gitignored, fetched at setup) |
 | `external/nes-test-roms/` | blargg suite (gitignored, via `setup.sh` or `tools/blargg/run_blargg.py --fetch`) |
-| `tools/` | Harnesses. `play_record.sh` only so far; `dis65.py`, `compare_frames.py`, `tas/`, `frame_gen/` are next (`docs/plan.md`) |
+| `tools/tas/` | The co-simulation harness: `run_tas.py`, `diff_tas.py`, `cycframe.py`, the `.tas.json` converters |
+| `tools/frame_gen/` | MesenCE frame export + the oracle Lua probes |
+| `tools/compare_frames.py` | Palette-index frame comparison. Informational only; its palette table must track `g_nes_palette` in the engine |
+| `tools/play_record.sh` | Play in a window, record the session as a replayable vector |
+| `venv/` | The interpreter for everything in `tools/` — Pillow + numpy. **Never mix it with system `python3`** |
 | `tas/vectors/` | Recorded input vectors (`crys_start.input` is a DIAGNOSTIC probe that does not reach gameplay) |
 | `build-cycle/` | Cycle backend build (gitignored) |
 | `build-cycle/config.ini` | Launcher settings and bindings; delete to restore defaults |
