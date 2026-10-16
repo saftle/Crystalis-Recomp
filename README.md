@@ -170,7 +170,7 @@ are fine; bulk game bytes are not.
 | `tools/compare_frames.py` | Palette-index frame comparison (informational only) |
 | `tools/play_record.sh` | Play in a window, record the session as a replayable vector |
 | `venv/` | The interpreter for everything in `tools/` — Pillow + numpy |
-| `tas/vectors/` | Recorded input vectors |
+| `tas/vectors/` | Recorded input vectors — including `crys_playthrough.input`, the 2,895-frame played session the co-simulation result is reproducible from |
 | `build-cycle/` | The build. Gitignored; holds the per-instruction generated C and `nes_game` |
 
 ### Project tree

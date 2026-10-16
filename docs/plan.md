@@ -50,11 +50,13 @@
    measured and printed every run.
 
    *Remaining, in order:*
-   1. **Explain the permanent state divergence from frame ~1980** (§6.5). Every
-      class of it is identified — sub-frame sampling on counters, a constant +2 on
-      `$0008`, the same sprites in a different OAM slot order — and none of it is
-      visible. But understood is not correct, and sprite-evaluation order is the
-      one that could matter.
+   1. **Explain the state divergence, which starts at frame 215 and amplifies at
+      ~1980** (§6.1a, §6.5). Every class is identified as a counter read one
+      instant apart — `$06FF` `F0`/`00` is the two sides on opposite sides of a
+      wrap. None of it is visible, and the chaos test (§6.2a) shows the game is
+      frame-timing sensitive, so *some* divergence is unavoidable. What is still
+      open is sprite-evaluation order: it has been compared against MesenCE but
+      not against hardware, and it is the one class that could matter.
    2. **Mask `$01FA`** now that it is confirmed a sub-frame sampling artefact
       across a whole playthrough rather than a 60-frame curiosity.
    3. **A second route** — the shops, a second dungeon, a save/reload — to check
@@ -77,20 +79,36 @@
      not reach for seeds as a performance knob.
    - **It changed nothing else, and that is proven.** Sequenced after item 0
      precisely so this could be checked: the seeded and unseeded builds produce
-     **byte-identical frame logs**, all 8,129,532 bytes over 60 frames. The seeds
-     moved execution from the interpreter into recompiled code and altered the
-     emulated result not at all.
+     **byte-identical frame logs**, all 8,129,532 bytes over 60 frames, and 392 MB
+     over the 2,895-frame playthrough. The seeds moved execution from the
+     interpreter into recompiled code and altered the emulated result not at all.
+   - **Two playthroughs, not one.** A third of the file came from a *second*
+     recorded session (shop, equipment, save, death, reload), which overlapped
+     the first by one address and opened three banks nothing had touched.
 
    The reason it was worth doing is item 6's prerequisite: a hook site only
    exists in recompiled code, so at 5.9% **no mod could be written against this
    cart at all** (§3.1).
 
-2. **Battery-backed save RAM.** The cart has 8 KB of NVRAM at `$6000-$7FFF` and
-   the engine models it fully from the header (research §1). Untested: whether
-   Crystalis actually writes save state, where, and whether a windowed save
-   round-trips across a restart. Headless runs persist only with an explicit
-   `--save-file`; a bare headless run silently saves nothing, which will read as
-   "saves are broken" if not known.
+2. **Battery-backed save RAM — the emulator is fine; the game erases part of its
+   own save** (research §7). The cart has 8 KB of NVRAM at `$6000-$7FFF` and
+   Crystalis writes a real save. A cold boot with that file present leaves blocks 0
+   and 1 **byte-for-byte untouched** — the save *is* read and accepted.
+
+   **Block 2 (`$6D00-$6FFF` / `$7D00-$7FFF`) is reformatted by the game on every
+   cold boot**, unconditionally, via `JSR $F1CD` → `JMP $F219` with no validity
+   test at all. That is the ROM's own design and would happen on hardware.
+
+   The save format is **not text**: acceptance is "live == shadow over 768 bytes,
+   plus an `'AMI'` signature at the tail", for each of three blocks. The ASCII in
+   the file is a rendered text buffer that happens to live at `$6000`.
+
+   **No engine patch is warranted** — `prg_ram = 0` and `prg_nvram = 8192`, so
+   power-on clears zero bytes.
+
+   *To close:* work out which fields live in `$6D00-$6FFF`. If block 2 carries the
+   player's location, that explains the reported symptom and it is the game's own
+   behaviour rather than a defect here.
 
 3. **blargg CPU suite on this engine** — the engine gate, for the day the
    submodule is bumped. **Ask before running it**: it takes many minutes and it

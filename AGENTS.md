@@ -203,20 +203,20 @@ looking at anything else.
 
 ### Native coverage is 100%, and a boot is not a ROM
 
-`src/cycle_seeds.txt` carries **7,642** roots across 18 banks and
-`[game] cycle_seed_file` is wired. 0 interpreted ROM cycles at boot; 3 in
-gameplay (one address, `4k:25:9FFF`, hit once in 2,895 frames).
+`src/cycle_seeds.txt` carries **10,307** roots across 21 banks and
+`[game] cycle_seed_file` is wired. 0 interpreted ROM cycles at boot; 3 and 6 on
+the two recorded playthroughs.
 
-**Seed from the deepest route you have, never from a boot.** Seeding from a
-5,000-frame idle boot gave 1,811 roots across 8 banks and left gameplay at 49.4%.
-The recorded playthrough's miss log added 5,831 more and overlapped the boot's by
-**exactly one address** — an idle boot exercises the attract loop and essentially
-none of the game. A boot-seeded file makes this cart hookable on its title screen
-and not in a dungeon.
+**Seed from the deepest route you have, never from a boot, and never from a
+single playthrough.** An idle 5,000-frame boot gave 1,811 roots across 8 banks
+and left gameplay at 49.4%. Each recorded playthrough then overlapped the file by
+**exactly one address** — the first added 5,831, the second added 2,665 and
+opened three banks (`$1F`, `$20`, `$21`) nothing had touched, which is where the
+shop, equipment and save code lives. A boot-seeded file makes this cart hookable
+on its title screen and not in a dungeon.
 
 `--miss-log` merges across runs and never subtracts, so the file only grows. The
-shops, a second dungeon, save/reload and the ending are not covered by any
-recorded route yet.
+ending and a boss are not covered by any recorded route yet.
 
 **Seeds are for hookability, not speed.** 86.2 s → 82.0 s over 10,000 frames is
 **4.9%**, and extending into gameplay added 2.1% more — real, reproducible, and
@@ -231,9 +231,9 @@ nothing.
 
 **The proof they changed nothing else**: seeded and unseeded builds produce
 **byte-identical frame logs** — 8,129,532 bytes over 60 frames, and 392 MB over
-the 2,895-frame playthrough. Re-run that `cmp` after any seed change; if it ever
-comes out different, the seeds are wrong and no amount of green elsewhere will
-show it.
+the 2,895-frame playthrough, re-verified after every extension. Re-run that `cmp`
+after any seed change; if it ever comes out different, the seeds are wrong and no
+amount of green elsewhere will show it.
 
 `--miss-log` merges across runs, so a run that reaches new states **adds** lines
 and never removes them. Commit an extension together with whatever finding needed
@@ -463,16 +463,31 @@ so. Trust CIRAM and look at both sides.
 
 ### What a real divergence looks like, and what does not
 
-Over a full 2,895-frame playthrough (research §6) the byte state diverges
-permanently from ~frame 1980 — 150+ RAM bytes and 130+ OAM bytes per frame — and
-the two sides still look **identical**. Every class is identified: sub-frame
-sampling on a dozen counters, a constant +2 on `$0008`, the same sprites in a
-different OAM slot order, and the game's palette-write burst sampled mid-write.
+Over a full 2,895-frame playthrough (research §6) the two sides still look
+**identical** while the byte state differs. **It starts at frame 215, not 1980**
+— 1980 is only where the magnitude jumps from 2–10 bytes/frame to ~150.
+
+Every divergent address is a value on opposite sides of a wrap: `$06FF` reads
+`F0` on ours and `00` on Mesen, `$0008` reads `00` and `FF`. That is one counter
+sampled just before and just after a rollover, not two different computations.
+The OAM-shadow addresses (`$0245`-`$0281`) are the game's sprite-list
+bookkeeping acting on those counters.
 
 **So a large byte diff is not by itself a bug report.** Check which addresses,
 whether it accumulates, and whether the picture moved. Per-frame shift selection
 does not rescue a genuine divergence — it changed nothing (187 clean frames vs
 188), which is how to tell the two apart.
+
+### This game is frame-timing sensitive — do not over-read any of this
+
+Delaying **every input edge by one frame**, MesenCE against itself, produces a
+**visible** picture difference from frame 320 and a 27%-of-screen difference by
+frame 2000. So byte-exact state over thousands of frames is not attainable by any
+two independent implementations, and a sub-frame sampling difference will always
+become a state difference. The only question is whether it stays invisible, and
+the strength of the result here is that the two sides agree on the picture for
+all 2,895 frames — which means they agree on which frame each of 37 input edges
+landed on.
 
 ### Known-benign residuals
 
@@ -717,7 +732,7 @@ the third-and-a-halfth of that list.
 | `tools/compare_frames.py` | Palette-index frame comparison. Informational only; its palette table must track `g_nes_palette` in the engine |
 | `tools/play_record.sh` | Play in a window, record the session as a replayable vector |
 | `venv/` | The interpreter for everything in `tools/` — Pillow + numpy. **Never mix it with system `python3`** |
-| `tas/vectors/` | Recorded input vectors (`crys_start.input` is a DIAGNOSTIC probe that does not reach gameplay) |
+| `tas/vectors/` | Recorded input vectors. `crys_boot.input` is a diagnostic probe; **`crys_playthrough.input` is the real 2,895-frame played session and is tracked**, because research §6 is not reproducible without it (both `tmp/` and `tas/*.tas.json` are gitignored) |
 | `build-cycle/` | Cycle backend build (gitignored) |
 | `build-cycle/config.ini` | Launcher settings and bindings; delete to restore defaults |
 | `pyproject.toml` | Python config, plus `[tool.blargg]` defaults for the harness |

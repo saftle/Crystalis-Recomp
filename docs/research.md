@@ -31,8 +31,11 @@ handle cited from `AGENTS.md`, `README.md` and `plan.md`.
 5. **A full played session co-simulates end to end** (§6). 2,895 frames through
    a dungeon to the town: CIRAM within 16 bytes on 97.7% of frames, and the two
    sides look identical frame for frame. The documented RNG risk did not
-   materialise. The byte state does diverge permanently from ~frame 1980, every
-   class of it is understood, and none of it is visible (§6.5).
+   materialise. The byte state is not byte-exact: it starts diverging at frame
+   **215**, not 1980 as first written, and amplifies at 1980 (§6.1a). Every
+   class is a counter read one instant apart — the `$06FF` `F0`/`00` pair is
+   literally the two sides on opposite sides of a wrap — and none of it is
+   visible.
 6. **Timing is right.** ~29780 cycles/frame against an NTSC model value of
    29780.5 (§2).
 7. **Horizontal mirroring, not vertical** — confirmed in the ROM's own single
@@ -209,15 +212,16 @@ would — so seeds do not need to be *proven* entry points, only plausible ones.
 
 | | unseeded | boot seeds | **boot + playthrough** |
 |---|---|---|---|
-| Roots | — | 1,811 | **7,642** (18 banks) |
+| Roots | — | 1,811 | **7,642** (18 banks) | **10,307** (21 banks) |
 | Native cycles, 5000-frame boot | 8,855,595 (**5.9%**) | 148,885,777 (100%) | 100% |
 | Interpreted ROM cycles, boot | 140,030,191 | 9 | **0** |
 | **Native cycles, 2895-frame playthrough** | — | **49.4%** | **100%** |
 | Interpreted ROM cycles, playthrough | — | ~43.6M (50.5%) | **3** |
-| Generated C | 252 KB (2 files) | 1.6 MB (8 files) | **4.3 MB (19 files)** |
-| `nes_game` | 4.10 MB | 5.36 MB | **6.78 MB** |
-| **10000-frame boot** (3 each, median) | 86.2 s | 82.0 s | **82.2 s** |
-| **2895-frame playthrough** | — | 24.1 s | **23.6 s** |
+| Generated C | 252 KB (2 files) | 1.6 MB (8 files) | **4.3 MB (19 files)** | **5.7 MB (22 files)** |
+| `nes_game` | 4.10 MB | 5.36 MB | **6.78 MB** | **7.44 MB** |
+| **10000-frame boot** (3 each, median) | 86.2 s | 82.0 s | **82.2 s** | — |
+| **2895-frame playthrough** | — | 24.1 s | **23.6 s** | — |
+| **14434-frame second route** | — | 49.4% native | **100%** | **100%** |
 
 **The single most useful number in that table is the one the first attempt did not
 have.** Boot-only seeds covered 1,811 addresses across 8 banks. The playthrough's
@@ -294,14 +298,24 @@ worth stating here rather than rediscovering it later.
 `[game] cycle_seed_file` is wired, so native coverage is 100% over a 5,000-frame
 boot (§3).
 
-**Now satisfied in gameplay too.** Boot-only seeds left the playthrough at
-**49.4%**; merging the playthrough's miss log took it to **100%**, with 3
-interpreted ROM cycles left (one address, hit once in 2,895 frames). 7,642 roots
-across 18 banks.
+**Now satisfied on every recorded route.** Boot-only seeds left the playthrough
+at **49.4%**; merging the miss logs of two recorded playthroughs took both to
+**100%** — 3 interpreted ROM cycles on the first route, 6 on the second.
+**10,307 roots across 21 banks.**
 
-The finding worth keeping is *how little the two runs overlapped*: the
-playthrough contributed 5,831 new roots against the boot's 1,811, with **one**
-address in common. **Seed from the deepest route available, not from a boot.**
+The finding worth keeping is *how little any two runs overlapped*:
+
+| | roots it contributed | already in the file |
+|---|---|---|
+| idle boot | 1,811 | — |
+| playthrough 1 (2,895 frames) | 5,831 new | **1** |
+| playthrough 2 (14,434 frames: shop, equipment, save, death, reload) | 2,665 new | **1** |
+
+**Seed from the deepest route available, not from a boot — and not from a single
+playthrough.** The second session opened three banks (`$1F`, `$20`, `$21`) that
+nothing before it had touched, which is where the shop, equipment and save code
+lives. No two runs of this game overlap, because a route covers code the others
+do not.
 
 Still open, because `--miss-log` merges and never subtracts: the shops, a second
 dungeon, save/reload and the ending are not covered by any recorded route yet, so
@@ -505,7 +519,11 @@ is the same gate run over a **complete recorded playthrough** — power-on, titl
 character creation, story, a dungeon, the overworld, and the town.
 
 The vector is a real played session, not a schedule: `tools/play_record.sh`,
-2,895 frames, 84 input steps, 567 frames with a button held.
+2,895 frames, 84 input steps, 567 frames with a button held. It is tracked at
+**`tas/vectors/crys_playthrough.input`**, because this section is not reproducible
+without it — both `tmp/` and `tas/*.tas.json` are gitignored, so a fresh clone
+would otherwise have no way to re-run the result every accuracy claim rests on.
+It is 117 lines of `<frame> <buttons>` and contains no ROM bytes.
 
 ```
 title screen      ~2200-2490   cursor on START
@@ -550,6 +568,35 @@ cycle backend right, are visually indistinguishable: same player position, same
 enemies, same HUD, same town layout. So the divergence from 1980 is real in the
 byte state and invisible on screen.
 
+### 6.1a It does not start at 1980 — it starts at 215 and amplifies at 1980
+
+The first cut of this section said the state "diverges permanently from ~frame
+1980". That is **where the magnitude jumps, not where it begins**, and the
+distinction matters. Taking the first frame at which each divergent address
+differs, at every frame:
+
+| address | first differs | cycle | mesen |
+|---|---|---|---|
+| `$01FA` | 4 | `98` | `9A` |
+| `$06FF` | **215** | `F0` | `00` |
+| `$014A`-`$014C` (3-byte) | **216** | `00` | `01` |
+| `$0245`,`$0247` (OAM shadow) | 430 | sprite data | `00` |
+| `$0281` (OAM shadow) | 441 | sprite data | `00` |
+| `$0008`, `$07FF` | 1022 | `00` | `FF` |
+
+**Every one of those is a value sitting on opposite sides of a wrap.** `$06FF`
+reads `F0` on one side and `00` on the other; `$0008` reads `00` and `FF`. Those
+are not two different computations of a counter — they are one counter sampled
+just before and just after a 256-rollover. The three-byte group at `$014A` reads
+`00` against `01`, an increment seen on one side and not yet on the other.
+
+So the sequence is: **the two harnesses sample at slightly different instants from
+frame ~215**, which shows up as a constant ±1 on a handful of counters and stays
+at 2–10 bytes per frame for most of the run; then around frame 1980 the game's
+**sprite-list bookkeeping** acts on those counters and the divergence becomes
+large. The OAM-shadow addresses (`$0245`-`$0281`) are downstream of that, not
+independent of it.
+
 ### 6.2 Why the byte differences are not what they look like
 
 **This is not alignment jitter.** Choosing the better shift separately for every
@@ -578,6 +625,30 @@ Each residual class was identified rather than assumed:
 - **`$3F10/$3F14/$3F18/$3F1C` differ on every frame** — the sprite entry-0 mirror
   documented in §5. The engine keeps them at stale `0x00`; Mesen mirrors `$3F00`
   into them.
+
+### 6.2a The chaos test: this game is frame-timing sensitive
+
+Worth knowing before reading anything into a byte diff. Take MesenCE, run the
+same ROM, and delay **every input edge by exactly one frame**:
+
+| frame | pixels differing >64 |
+|---|---|
+| 200 | 0 |
+| 320 | 479 |
+| 400 | 1223 |
+| **2000** | **16,836 (27% of the screen)** |
+| 2600 | 273 |
+
+One frame of input delay produces a **visible** picture difference from frame 320
+onward. This game is not forgiving about timing.
+
+That reframes §6.1: the two implementations agreeing on the picture for 2,895
+frames means they agree not merely on state but on **which frame every one of 37
+input edges lands on** — which is a much stronger claim than it first reads as.
+And it means byte-exact state over thousands of frames is not an attainable goal
+for *any* two independent implementations; a sub-frame sampling difference is
+going to become a state difference, always. The question is only whether it stays
+invisible, and here it does.
 
 ### 6.3 The RNG risk did not materialise
 
@@ -618,22 +689,143 @@ Two more things it was doing wrong, both removed:
 
 ### 6.5 What this does not establish
 
-**The byte state is not verified past frame ~1980.** It diverges, the divergence
-is permanent, and while its visible consequences are nil and every class of it is
-understood, "understood" is not "correct". A wrong-but-invisible sprite ordering
-is still wrong.
+**The byte state is not byte-exact, and §6.1a says that starts earlier than first
+claimed.** It begins at frame ~215, stays at 2-10 bytes per frame, and amplifies at
+~1980. Every class is identified as a counter or bookkeeping value sampled one
+instant apart — the `$06FF` `F0`/`00` and `$0008` `00`/`FF` pairs are literally
+the two sides on opposite sides of a wrap. But identified is not correct, and the
+sprite-evaluation-order consequence in particular has not been tested against
+hardware, only against MesenCE.
+
+**One playthrough is one playthrough.** It covers the cave, the dungeon, the
+overworld and the town. It does not cover the shops, the second dungeon, a boss, or
+saving and reloading.
 
 **The picture comparison is not a gate.** Cross-renderer RGB cannot be one. The
 claims here rest on CIRAM byte-comparison and on looking at both sides, not on a
 pixel metric.
 
-**One playthrough is one playthrough.** It covers the cave, the dungeon, the
-overworld and the town. It does not cover the shops, the second dungeon, a boss,
-or saving and reloading.
+---
+
+## 7. Battery Saves: the Emulator Was Fine, and the Game Erases Part of Its Own Save
+
+Reported as "saving doesn't work: CONTINUE skips the menus and drops me into the
+first cave". Three wrong conclusions were reached here first. All of them are
+recorded, because each is a trap worth keeping.
+
+### 7.1 What is actually happening
+
+**The emulator loads the save, and the game accepts most of it.**
+
+Booting with the game's own save file and diffing the file afterwards, per region:
+
+| save region | after a cold boot |
+|---|---|
+| `$7100-$73FF` block 0 live | **untouched** |
+| `$7400-$76FF` block 0 shadow | **untouched** |
+| `$7700-$79FF` block 1 live | **untouched** |
+| `$7A00-$7CFF` block 1 shadow | **untouched** |
+| `$6D00-$6FFF` block 2 live | **rewritten**, 46/768 bytes |
+| `$7D00-$7FFF` block 2 shadow | **rewritten**, 46/768 bytes |
+
+So two of the game's three save blocks survive a cold boot byte-for-byte. The
+save **is** read.
+
+**Block 2 is erased by the game itself, unconditionally, every cold boot.** The
+reset path calls `$F1CD`, which tests nothing:
+
+The reset path at `$F1CD` (listing omitted) zeroes `$700E/$700F`, copies `$6F` into `$7005`, sets `$17` and calls `$C427`, then jumps straight into the block-2 writer at `$F219`.
+
+and `$F219` writes a ROM template (`PRG $02FE00`, which itself ends in `'AMI'`)
+into `$6D00`/`$7D00` and zeros into `$6E00`/`$6F00`/`$7E00`/`$7F00`.
+
+**That is the game's own design, and it happens identically on real hardware.**
+It is not something an emulator can or should "fix".
+
+### 7.2 The save format, which is not text
+
+The acceptance test at `$F0A4` is a redundancy check plus a 3-byte signature —
+there is no text parse anywhere:
+
+> for each block, the 768 bytes of the **live** copy must equal the 768 bytes of
+> its **shadow** copy, **and** bytes `+$FD,$FE,$FF` of the live first page must be
+> `41 4D 49` (`'A','M','I'`).
+
+| block | live (file) | shadow (file) | signature at |
+|---|---|---|---|
+| 0 | `0x1100` | `0x1400` | `0x11FD` |
+| 1 | `0x1700` | `0x1A00` | `0x17FD` |
+| 2 | `0x0D00` | `0x1D00` | `0x0DFD` |
+
+The `'AMI'` signature makes the format self-sealing: the blank-record template at
+`PRG $02FE00` ends in `AMI`, so a freshly formatted block passes on the next boot.
+
+**The ASCII in the save file is not the save.** `$6000` is a *rendered text
+buffer that happens to live in SRAM*: the game substitutes values into the ROM
+format strings at `$8D77`/`$8D87` (`LV:`, `   2:`) and blits the result to
+`$6000` through `$8A02: STA $6000,X`. `   2:------ LV:01` is the game's own
+output. `STONE`/`POISONED` are a 16-byte-slot status table at `$9E2D` reached the
+same way — so a save file that *looks* like text is mostly a screen buffer and a
+few 3-byte party records.
+
+The 1-byte sums at `$70F0-$70F3` are **not** part of acceptance. They only pick a
+repair strategy when live and shadow disagree.
+
+### 7.3 The engine is exonerated
+
+```c
+/* cyc_host.c:1399 */  save_load(save_file, 0);
+/* cyc_host.c:1438 */  cyc_power_on(align);
+/* hw_mapper.c:886     */
+memset(hw_cart.wram, 0, prg_nvram ? prg_ram : sizeof(wram));
+```
+
+Crystalis's header byte `h[10] = 0x70` gives `prg_ram = 0` and `prg_nvram = 8192`,
+so the memset clears **zero bytes**. The NVRAM sits at
+`wram[prg_ram .. prg_ram+prg_nvram)`, so clearing the *volatile* prefix cannot
+touch the battery region. **The ordering that looks like the bug is what makes it
+safe, and no engine patch is warranted.**
+
+MMC3 `$A001` is `wram_readable = (value & 0x80) != 0` and
+`wram_writable = readable && (value & 0x40) == 0`. The game writes `$40` through
+the `$6000` mirror (bank `$14`, `$8635`) to select PRG mode 0 and unprotect RAM;
+RESET alone writes `$A001` with `$80`.
+
+### 7.4 Three wrong turns, kept deliberately
+
+1. **"The engine clears the first 4352 bytes."** The byte count came from
+   `min()`/`max()` of a **sparse** set, which makes scattered survivors look like a
+   contiguous prefix. Read as runs the shape is the opposite. The surviving 3,004
+   bytes were scattered; the zeroed 3,840 were exactly `$7100-$7FFF`, which is the
+   game's reformat, not the emulator's.
+2. **"A sibling project has working saves, so this cannot be an engine bug."** The
+   premise was false: Super Dodge Ball's header gives `prg_ram = 0`,
+   `prg_nvram = 0`, `battery = 0`. It has no NVRAM at all and never creates a
+   `saves/` directory. It is not evidence either way.
+3. **Two tests that could not have worked.** An all-`0x5A` file is not a valid
+   save, so a game that reformats a save it rejects produces exactly the confusing
+   result that was read as "the emulator wiped it". And the behaviour comparison
+   pressed **START**, which starts a new game whether or not a save loaded — it
+   never exercised CONTINUE at all.
+
+Also: a 1-frame *headless* run never calls `save_write`, so "the file came back
+unchanged" after one frame proves nothing. Any such test needs a run long enough
+to reach the exit write.
+
+### 7.5 What is still open
+
+The save is loaded and two of three blocks are accepted, yet CONTINUE does not
+visibly resume the player's position. The leading candidate is **block 2**: it is
+the one block the game destroys on every cold boot, and if it carries the
+player's location, that is the answer — and it would be the game's answer, not a
+defect. Not yet established which fields live in `$6D00-$6FFF`.
+
+The capture contains a real instance: title screen at frame 13791, `START` at
+13925, elsewhere by 14011.
 
 ---
 
-## 7. Not Yet Measured
+## 8. Not Yet Measured
 
 Written down so the gaps are visible rather than assumed away.
 
@@ -641,7 +833,7 @@ Written down so the gaps are visible rather than assumed away.
 |---|---|---|
 | **Co-simulation past one playthrough** | §6 covers 2,895 frames to the town. A second route, or the shops and a save/reload, is still uncompared | 0 |
 | **Input reaching the guest** | Whether the title menu accepts a button press at all. Trivially testable and still untested | 7 |
-| **Battery save write and round-trip** | The cart is battery-backed; persistence is a real user-visible behaviour | 2 |
+| **What block 2 holds** | The save is loaded and blocks 0/1 are accepted; block 2 is erased by the game every boot (§7). Which fields live in `$6D00-$6FFF` is unmapped | 2 |
 | **MMC3 IRQ (`$C000`/`$C001` latch)** | Whether the game drives the scanline counter at all is unmeasured. If it does, that is a timing path the engine models differently from a naive renderer | 4 |
 | **Sprite behaviour** | Nothing is known about this cart's sprites — not that it flickers, and not that it does not. The sibling spent a whole first phase on this for a *different* game; **measure, do not assume** | 5 |
 | **Whether a map exceeds 256 columns** | The one measurement that decides whether the SMB-style widescreen is possible at all. Cheap, and it needs a recorded playthrough | 6 |
@@ -655,7 +847,7 @@ and has a clear ceiling in the number of instructions the cart actually contains
 
 ---
 
-## 8. Tooling and Infrastructure Notes
+## 9. Tooling and Infrastructure Notes
 
 Engine and harness facts that cost time to find and are not obvious from the
 engine's own README.
@@ -686,7 +878,7 @@ engine's own README.
 
 ---
 
-## 9. Open Questions About This Cart
+## 10. Open Questions About This Cart
 
 Things that are known to be worth knowing and are deliberately not answered yet,
 each because answering it needs a measurement rather than a guess.
@@ -710,7 +902,7 @@ each because answering it needs a measurement rather than a guess.
 
 ---
 
-## 10. Prior Art Consulted
+## 11. Prior Art Consulted
 
 - **Super Dodgeball Recomp** (sibling project) — the structural template for
   this repository: the cycle-backend build, the co-simulation gate shape, the
