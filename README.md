@@ -280,7 +280,7 @@ means the next person will otherwise pay it again.*
 - **Header bits are not read the way they look.** `flags6 = 0x42` appears to
   encode vertical mirroring if you read `0x42 & 3`, because bit 1 is the *battery*
   bit. Nametable arrangement is bit 0 alone, and it is 0 — horizontal, which the
-  ROM confirms on its own at `$B2D3`. See [`docs/research.md` §1](docs/research.md).
+  ROM confirms on its own at `$F2D3`. See [`docs/research.md` §1](docs/research.md).
 - **Prove the harness can see the effect first.** A negative result from a tool
   that has never been tested against a known positive is not a negative result.
   Before trusting any comparison this project builds, make it fail on purpose.

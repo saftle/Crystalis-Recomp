@@ -76,7 +76,7 @@ because `0x42 & 3 == 2` — but **bit 1 of flags6 is the battery bit, not the
 second mirroring bit**. The nametable arrangement is bit 0 alone, and it is 0.
 
 That resolves to **horizontal**, which the ROM confirms on its own: there is
-exactly one `STA $A000` in the whole program, at `$B2D3`, immediately after
+exactly one `STA $A000` in the whole program, at **`$F2D3`** (fixed bank), immediately after
 `LDA #$01`. For MMC3 `$A000` bit 0 = 1 selects horizontal, and the engine
 implements `value & 1 → horizontal` (`external/nesrecomp/runner/cyc/hw_mapper.c`,
 `mmc3_write`). Header and hardware agree, so nothing needs patching.
@@ -372,7 +372,7 @@ crys: horizontal nametable pages $2000 vs $2400 differ in 0 of 1024 bytes   <- A
 
 - **`y 0..479`** — two nametables stacked vertically. That is what horizontal
   mirroring looks like, and it agrees with the ROM's own single `STA $A000`
-  (bit 0 set) at `$B2D3` (§1).
+  (bit 0 set) at `$F2D3` (§1, and re-verified in §9.5).
 - **`$2000` and `$2400` differ in 0 of 1024 bytes** — read through the engine's
   *mirroring-aware* accessors, not from CIRAM offsets. They are the same page.
   **The horizontal world is 256 columns.**
@@ -877,7 +877,154 @@ bug again, which is what cost the most time in this section.
 
 ---
 
-## 8. Not Yet Measured
+## 8. Sprite Behaviour: Crystalis Does Exceed the 8-Sprite Limit
+
+The sibling project spent its whole first phase on sprite flicker and got
+several real causes. Nothing was known about this cart — not that it flickers,
+not that it does not — and the standing instruction was to **measure, not assume**.
+
+### 8.1 Method
+
+Sprite density per scanline, computed from the OAM in the co-simulation frame log
+so it covers every one of the 2,895 compared frames. A sprite with OAM byte `Y`
+covers scanlines `Y..Y+7`; `Y >= $EF` is parked and never displayed.
+
+```bash
+./build-cycle/nes_game ROM --frames 2895 \
+    --input tas/vectors/crys_playthrough.input --ram-init zeros \
+    --frame-log-at mesen --frame-log frames.bin
+```
+
+### 8.2 Result
+
+Excluding frames 0–4 (power-on, where OAM holds a pattern fill putting all 64
+sprites on scanline 0):
+
+| | |
+|---|---|
+| gameplay frames measured | 2,884 |
+| frames over the 8-sprite limit | **91 (3.16%)** |
+| peak density | **19 sprites on one scanline** |
+
+The over-limit frames come in exactly two runs:
+
+| frames | count | peak |
+|---|---|---|
+| 1903–1910 | 8 | 10 |
+| 2028–2113 | 86 | 19 |
+
+At the worst frame the overflow is confined to **scanlines 107–113**, ten sprites
+deep — the overworld just after the dungeon, with enemies on screen.
+
+**So this cart does exceed the hardware limit, and will drop sprites on real
+hardware.** That is the NES's 8-sprites-per-scanline rule doing its job, not a
+defect in anything.
+
+### 8.3 The engine models the limit correctly
+
+`hw_ppu.c` implements it rather than approximating it:
+
+- eight secondary-OAM slots and eight sprite output units (`spr_x[8]`, `spr_lo[8]`,
+  `spr_hi[8]`), loaded across dots 257–320 eight dots at a time;
+- `ppu.oam2_full` → `ppu.overflow = 1`, which is the `$2002` status bit;
+- **the hardware sprite-overflow bug** — "the byte index steps along with the
+  object index", `ppu.oam_addr += (ppu.oam_addr & 3) == 3 ? 1 : 5`;
+- `ppu.eval_nine`, the ninth-object flag that gates that bug.
+
+### 8.4 The overflow window is *not* where the two sides differ
+
+Worth checking rather than assuming, because the co-simulation's OAM byte
+divergence starts at frame ~1980 and overlaps these runs.
+
+At frame 2080 — dead centre of the biggest overflow run — the two sides differ by
+811 pixels (>64/255). If overflow handling were wrong, that would be one or more
+**contiguous 8×8 blocks**. It is not:
+
+```
+bounding box   x 72..204,  y 50..191
+in the overflow band (y 100..120)   23 px  (3%)
+scanline spread                     50,51,52,...61  with 4-14 px each
+```
+
+811 pixels scattered over 140 scanlines, ~13 sprites' worth but **not** in blocks.
+That is the general state divergence of §6.1a showing through, not sprite
+overflow being handled differently. **Overflow is not a source of divergence
+here.**
+
+---
+
+## 9. MMC3 Scanline IRQ: Crystalis Uses It, and the Engine Models It
+
+The open question was whether this cart drives the scanline counter at all. It
+does, and it uses it for a mid-frame scroll split.
+
+### 9.1 Static: 12 writes to each register, all in the fixed bank
+
+Scanning all 32 × 8 KB banks for absolute stores to mapper control registers:
+
+| register | stores | where |
+|---|---|---|
+| `$8000` PRG bank | 33 | banks `$14`,`$18`,`$1A`,`$1E`, … |
+| `$8001` PRG bank | 27 | banks `$14`,`$18`,`$1A`,`$1E`, … |
+| `$A000` mirroring | 1 (`STA`) + 1 `STX` | `$F2D3`, and a data-table false positive |
+| `$A001` RAM protect | 1 | `$F2D8` |
+| **`$C000` IRQ latch** | **12** | **all in bank `$1F` (the fixed bank)** |
+| **`$C001` IRQ reload** | **12** | **all in bank `$1F`** |
+
+### 9.2 The handler does a mid-frame scroll split
+
+CPU `$F443`, the IRQ vector target:
+
+The handler at `$F443` (listing omitted) pushes A/X/Y, switches banks via `$E000/$E001`, dispatches indirectly through `$0054`, counts down a delay loop, and at `$F45B` reads `$2002` to clear the latch, writes the split scroll to `$2006`/`$2005` mid-frame, and reloads the IRQ latch (`#$BC` minus `$57`) to `$C000/$C001` with the enable bit kept.
+
+`#$BC` has bit 7 set and `$57 < $80`, so the value written to `$C000` keeps bit 7:
+**the IRQ stays enabled** after the acknowledge. This is a status-bar / playfield
+split — a horizontal line at a chosen scanline where the scroll changes.
+
+### 9.3 It fires, and the engine is the one counting
+
+`CYC_MMC3_TRACE=1` over 2,060 frames of the recorded playthrough:
+
+```
+total counter clocks traced : 488,456
+IRQ assertions (out=1)      :  1,215
+firing on                    :  scanlines 136..189, at dot 261
+```
+
+Dot 261 is inside the sprite-fetch phase (dots 257–320), which is where PPU A12
+rises and where the MMC3 counter clocks. Scanlines 136–189 is the lower-middle
+of the screen — exactly where a status bar would sit.
+
+So the mechanism is live in this build, not theoretical.
+
+### 9.4 The engine models it rather than approximating it
+
+`hw_mapper.c` keeps `irq_latch`, `irq_counter`, `irq_reload`, `irq_enable` and
+`irq_out`, clocks the counter off **PPU A12** (not a per-scanline approximation),
+and distinguishes MMC3B/C from MMC3A in a documented comment. `$C001` clears the
+counter and sets reload-on-next-A12; `$E000` acknowledges. There is also
+`CYC_MMC3_TRACE`, whose comment records that the A12 sample point was checked
+against the oracle and is diffable per clock.
+
+**The real proof is the co-simulation.** An IRQ-driven mid-frame scroll split is
+extremely sensitive to latch timing: get the A12 sample point or the reload
+semantics wrong and the split lands on the wrong scanline, which is plainly
+visible. The pictures match MesenCE across all 2,895 compared frames (§6), and
+97.7% of frames have CIRAM within 16 bytes. **The IRQ timing is therefore
+validated by the oracle, not merely implemented.**
+
+### 9.5 One documentation error found on the way
+
+AGENTS.md claimed the ROM contains "exactly one `STA $A000`, at `$B2D3`". The
+count is right — one, across all 32 banks — but the address is not. It is at
+**`$F2D3`**, in the fixed bank, preceded by `LDA #$01` exactly as described. The
+bytes at `$B2D3` are `FF FF FF`, not an instruction. A second candidate,
+`STX $A000` in bank `$0E`, sits inside a table of paired constants and is a
+disassembly false positive.
+
+---
+
+## 10. Not Yet Measured
 
 Written down so the gaps are visible rather than assumed away.
 
@@ -885,6 +1032,8 @@ Written down so the gaps are visible rather than assumed away.
 |---|---|---|
 | **Co-simulation past one playthrough** | §6 covers 2,895 frames to the town. A second route exists (14,434 frames, shop/save/reload, in `tmp/playthrough2/`) and has been **seeded** but **not** co-simulated — no Mesen reference has been generated for it | 0 |
 | ~~Input reaching the guest~~ | **Now measured** — `START` at frame 2400 leaves the title; the naming keyboard at ~5400 is skipped with `START` (§6). Two recorded sessions confirm it | — |
+| ~~Sprite behaviour~~ | **Now measured** (§8) — Crystalis exceeds 8 sprites/scanline on 3.16% of gameplay frames, peak 19. The engine models the limit and the overflow bug, and it is not a source of divergence | — |
+| ~~MMC3 scanline IRQ~~ | **Now measured** (§9) — the game uses it for a mid-frame scroll split, 1,215 assertions over 2,060 frames on scanlines 136–189. The engine models it and the oracle validates the timing | — |
 | ~~What block 2 holds~~ | **Mapped** — it is the player's map id and two coordinate words, destroyed by the game every cold boot by design (§7.5-7.7) | — |
 | **MMC3 IRQ (`$C000`/`$C001` latch)** | Whether the game drives the scanline counter at all is unmeasured. If it does, that is a timing path the engine models differently from a naive renderer | 4 |
 | **Sprite behaviour** | Nothing is known about this cart's sprites — not that it flickers, and not that it does not. The sibling spent a whole first phase on this for a *different* game; **measure, do not assume** | 5 |
@@ -899,7 +1048,7 @@ and has a clear ceiling in the number of instructions the cart actually contains
 
 ---
 
-## 9. Tooling and Infrastructure Notes
+## 11. Tooling and Infrastructure Notes
 
 Engine and harness facts that cost time to find and are not obvious from the
 engine's own README.
@@ -930,7 +1079,7 @@ engine's own README.
 
 ---
 
-## 10. Open Questions About This Cart
+## 12. Open Questions About This Cart
 
 Things that are known to be worth knowing and are deliberately not answered yet,
 each because answering it needs a measurement rather than a guess.
@@ -954,7 +1103,7 @@ each because answering it needs a measurement rather than a guess.
 
 ---
 
-## 11. Prior Art Consulted
+## 13. Prior Art Consulted
 
 - **Super Dodgeball Recomp** (sibling project) — the structural template for
   this repository: the cycle-backend build, the co-simulation gate shape, the

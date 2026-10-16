@@ -123,16 +123,41 @@
    says nothing about Crystalis, only about the shared engine. Nothing here has
    needed a patch yet, so this is insurance rather than a current gate.
 
-4. **MMC3 scanline IRQ.** Crystalis shows HUD and playfield together in places,
-   which is the classic MMC3-`$C000` latch user. Whether the game drives the IRQ
-   at all is unmeasured, and if it does, that is a timing path worth confirming
-   against the oracle rather than assuming the picture is right.
+4. ~~**MMC3 scanline IRQ**~~ — **DONE: the game uses it (research §9).** 12 writes
+   to `$C000` and 12 to `$C001`, all in the fixed bank, and the handler at `$F443`
+   performs a **mid-frame scroll split**: `$2006` and `$2005` are written mid-frame,
+   then the latch is reloaded with bit 7 kept so the IRQ stays enabled.
 
-5. **Sprite behaviour.** The sibling project spent its entire first phase on
-   character flicker and found three separate mechanisms. **Nothing is known
-   about Crystalis here and it must be measured, not assumed** — in either
-   direction. An idle title screen says nothing about how 20 entities render in a
-   dungeon. This is listed now only so it is not mistaken for an oversight.
+   It fires in this build — `CYC_MMC3_TRACE=1` records **1,215 assertions over
+   2,060 frames, on scanlines 136–189 at dot 261**. The engine models it properly
+   (latch/counter/reload/ack, clocked off PPU A12, MMC3B/C semantics), and the
+   co-simulation validates the timing: a split on the wrong scanline would be
+   plainly visible, and the pictures match MesenCE across 2,895 frames.
+
+   **No action.** The split is the HUD-over-playfield effect the old note
+   suspected, and it is now confirmed rather than assumed.
+
+5. ~~**Sprite behaviour**~~ — **MEASURED (research §8).** The sibling project
+   spent its first phase on sprite flicker; this cart is a different game and
+   nothing was known about it either way.
+
+   **Crystalis does exceed the NES's 8-sprites-per-scanline limit** — on **91 of
+   2,884 gameplay frames (3.16%)**, peaking at **19 sprites** on one scanline,
+   concentrated in the overworld just after the dungeon (frames 2028–2113,
+   overflow on scanlines 107–113). It will therefore drop sprites **on real
+   hardware**; that is the hardware rule, not a defect.
+
+   `hw_ppu.c` models the limit rather than approximating it: eight secondary-OAM
+   slots, eight output units, the `$2002` overflow bit, and **the hardware
+   sprite-overflow bug** where the byte index steps with the object index.
+
+   And overflow is **not** a source of divergence here. At frame 2080, dead
+   centre of the largest overflow run, the two sides differ by 811 pixels — but
+   scattered across 140 scanlines with only 3% inside the overflow band, where a
+   dropped sprite would be a contiguous 8×8 block. That is the general state
+   divergence of research §6.1a, not overflow handling.
+
+   *No fix is warranted and none ships.*
 
 6. **Widescreen, the Super Mario Bros way — only if it is wanted.**
    *What is and is not possible is measured in research §4; this item is the one

@@ -39,7 +39,7 @@ Build: `./build_and_run.sh` (windowed) or pass host flags (`--frames`, `--input`
 |---|---|
 | Boots and runs | Yes. Intro sequence, `CRYSTALIS` title screen, `START / CONTINUE` menu by frame 2500 |
 | Cycles/frame | ~29,779.7 against an NTSC model value of 29,780.5 |
-| Native coverage | **100%** at boot and in gameplay — 7,642 seed roots across 18 banks; 0 interpreted ROM cycles at boot, 3 in gameplay (§3) |
+| Native coverage | **100%** at boot and in gameplay — **10,307** seed roots across 21 banks; 0 interpreted ROM cycles at boot, 3 and 6 on the two playthroughs (§3) |
 | Mods | **None** — and research says none are possible (§ "Display mods") |
 | Engine patches | **None** |
 | Verified against an oracle | **MesenCE — 60-frame boot AND one 2,895-frame played session.** CIRAM/OAM byte-exact at boot; in the playthrough CIRAM within 16 bytes on 97.7% of frames and the picture is visually identical, though byte state diverges permanently from ~frame 1980 (§ "Co-simulation"). A second 14,434-frame session is seeded but **not** co-simulated |
@@ -281,8 +281,11 @@ invalid TOML ("extra chars after value") and silently drops the entry.
 `flags6 = 0x42` looks like it encodes vertical mirroring if you read `0x42 & 3`,
 because **bit 1 of flags6 is the battery bit, not a second mirroring bit** —
 nametable arrangement is bit 0 alone, and it is 0, so it is **horizontal**. The
-ROM confirms this on its own: exactly one `STA $A000` exists, at `$B2D3`, right
-after `LDA #$01`, and MMC3 `$A000` bit 0 = 1 selects horizontal.
+ROM confirms this on its own: exactly one `STA $A000` exists — at **`$F2D3`**, in
+the fixed bank, right after `LDA #$01` — and MMC3 `$A000` bit 0 = 1 selects
+horizontal. The count holds across all 32 banks; a second candidate, `STX $A000`
+in bank `$0E`, is a table of paired constants that decodes as an instruction by
+coincidence (research §9.5).
 
 Patching the header would change `nes_cart_identity`, which the generated code
 and the runtime's own image check are keyed to. **Leave the header alone.**
