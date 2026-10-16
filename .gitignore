@@ -1,0 +1,125 @@
+# Virtual environment
+venv/
+__pycache__/
+*.pyc
+
+# Your ROM goes here and nothing from it is ever committed. The whole folder is
+# ignored rather than pattern-matching by extension, so dropping the .zip in here
+# too is fine.
+# (The pre-commit self-check in AGENTS.md still greps tracked files for .nes, as
+# a backstop for a ROM landing outside this folder.)
+/roms/
+
+# Assembly output
+*.asm
+*_assembled.nes
+
+# Build outputs
+**/build/
+build-cycle/
+build-cyc-*/
+build-diag/
+**/bin/
+**/obj/
+**/*.o
+**/*.obj
+**/*.elf
+**/.nes/
+**/generated/
+**/keybinds.ini
+**/savestates/
+**/*.srm
+**/*.log
+**/*.bin
+**/*.pal
+**/*.tga
+
+# IDE / editor
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Windows
+*.dll
+*.exe
+*.manifest
+*.pdb
+*.ilk
+*.idb
+*.ipch
+*.suo
+*.user
+*.vcxproj.user
+*.opendb
+*.ncb
+
+# Logs
+logs/
+
+# External tools (managed by setup.sh)
+external/mesence/
+# blargg suite checkout (tools/blargg/run_blargg.py --fetch, explicit opt-in)
+external/nes-test-roms/
+
+# CMake cache
+CMakeCache.txt
+cmake_install.cmake
+Makefile
+*.cmake
+**/CMakeFiles/
+
+# Auto-generated CSVs from NESRecomp
+*_auto_entries.csv
+*_finder_audit.csv
+*.csv
+
+# Third-party bundled headers
+src/third_party/
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+*.egg
+dist/
+build/
+
+# NES frame output
+**/nes_frames/
+**/ppu_output/
+
+# Comparison output
+recomp_output/
+nes_reference/
+comparison_results.csv
+cyc_shots/
+
+# MesenCE configuration (separate from submodule)
+config/
+
+# Screenshots
+**/screenshots/
+**/Screenshots/
+
+# Scratch (per-investigation subfolders, deleted when the investigation ends)
+tmp/
+
+# TAS harness per-run artefacts
+tas/runs/
+# TAS working files (schedules and seed logs are regenerated per run)
+tas/*.input
+tas/*_end.png
+tas/*_seeds.txt
+tas/cyc_last.png
+# Canonical TAS JSON (regenerated from tas/vectors/ by the converters)
+tas/*.tas.json
+
+# Mesen raw frame dumps (P6 screenshots from oracle/TAS scripts)
+*.ppm

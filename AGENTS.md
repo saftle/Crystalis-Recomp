@@ -1,0 +1,590 @@
+# Crystalis NES Recompilation
+
+## Maintaining This File
+
+- Everything here is a present-tense directive, constraint, or fact an agent needs *today*.
+- Do NOT add changelog entries, "previously X, now Y" framing, or bug postmortems.
+- When a bug is fixed, encode the lesson as a rule below, then delete the narrative.
+- Keep entries concise. Prefer "Do X" / "Never do Y" over paragraphs.
+- If a pitfall was a one-time infrastructure fix with no lasting constraint, remove it entirely.
+- **Ask before installing packages, deleting venv, or committing.** Never assume.
+- Use `todowrite` at the start of every session to track what's done and what's pending. Mark items complete as you verify them. Commit when a todo item is verified complete, not when everything feels done.
+- Don't re-run tests that already passed — same binary + same inputs = same results.
+- Check `git status` once at session start, then work from the known state.
+- Don't re-read files you already read this session — you know the content, move on.
+- **A number in this file or in `docs/research.md` is a measurement, not a target.** Re-measure before citing one; do not carry a figure across a change that could have moved it.
+
+## Overview
+
+NESRecomp recompiles NES 6502 → native C via a two-part system:
+
+- **Recompiler** (`external/nesrecomp/recompiler/`): Per-instruction codegen (`cyc_codegen.c`) — one labeled C block per ROM instruction with every CPU cycle's bus activity spelled out, entered per (PRG bank, CPU address).
+- **Cycle backend** (`external/nesrecomp/runner/cyc/`): Cycle-accurate console model (6502, PPU, APU, DMAs, mappers in `hw_*.c`) + host (`cyc_host.c`: input schedules, screenshots, frame-logs, TCP). Built per game into `build-cycle/nes_game`.
+- **`src/game.toml`**: Recompiler config. Currently carries **one thing** — the display `name`. No discovery tuning, no hook sites, no seeds. The stock ROM needs none, and that is measured, not assumed.
+- **`CMakeLists.txt`** (repo root): the game project — it wraps the submodule's `runner/cyc/project.cmake` and adds `CXX`, because that file cannot express it. This is why the submodule is not edited.
+- **`external/nesrecomp/`**: pinned engine submodule, **currently pristine**. No patches. See `patches/active-patches.md`.
+- **`external/recomp-ui/`**: pinned launcher (pre-boot settings dashboard) + in-game menu, compiled into the windowed `nes_game`.
+- **`external/mesence/`**: MesenCE, the verification oracle. Fetched at setup, gitignored, never committed.
+- **`build-cycle/`**: generated per-instruction C (gitignored, one revision dir per ROM/config) + the `nes_game` runner, `config.ini`, and `mods/`.
+
+Build: `./build_and_run.sh` (windowed) or pass host flags (`--frames`, `--input`, `--shot-every`) for headless scripted runs.
+
+### Current state — read this before doing anything
+
+**Measured 2026-10-16, on the stock ROM, with no game-specific code of any kind:**
+
+| | |
+|---|---|
+| Boots and runs | Yes. Intro sequence, `CRYSTALIS` title screen, `START / CONTINUE` menu by frame 2500 |
+| Cycles/frame | ~29,779.7 against an NTSC model value of 29,780.5 |
+| Native coverage | **5.9%** — 94.1% runs on the cycle interpreter (bit-exact; see the rule below) |
+| Interpreter entry points | 1,811 over a 3000-frame boot |
+| `HOST_EXTRAS` / mods | **None** |
+| Engine patches | **None** |
+| Verified against an oracle | **No.** This is the biggest gap and it is `docs/plan.md` item 1 |
+
+**There is no accuracy claim anywhere in this repository, and you must not make
+one.** "It renders" is a statement about this build running. Nothing here has been
+compared to a reference emulator.
+
+**The sibling project at `~/Documents/Super Dodgeball Recomp/` is the structural
+template** — build layout, tooling shape, documentation conventions, verification
+discipline. Its *game-specific* findings (sprite flicker, widescreen, margin
+sprites, MMC1, its ROM addresses) are **not** inherited and must not be carried
+over as fact about Crystalis. Its `tools/` are worth porting on demand; see
+`docs/plan.md`.
+
+### ROM Specifications
+- **ROM**: `roms/Crystalis (USA, Europe).nes` — iNES 2.0 (SNK 40th Anniversary Collection release)
+- **Mapper**: 4 (MMC3)
+- **PRG ROM**: 256 KB (16 × 16KB) · **CHR ROM**: 128 KB (16 × 8KB), no CHR RAM
+- **Mirroring**: **Horizontal** · **TV System**: NTSC · **Battery**: Yes, 8 KB NVRAM at `$6000-$7FFF`
+- **Payload CRC32**: `BBE393DB` (payload after the 16-byte iNES header) · **SHA-1**: `b96979921e09a1037a3de17d86f88a119d1a495a`
+- **File size**: 393,232 bytes (16-byte header + 393,216 data)
+
+### Key References
+- **`docs/research.md`** — ROM specs and the header-bit trap (§1), the first run and its measurements (§2), native coverage and the hook-site consequence (§2.1, §3), what is not yet measured (§4), tooling traps (§5), open questions about this cart (§6)
+- **`docs/plan.md`** — the open-items list, in priority order, each with what would close it
+- **`README.md`** — quick start, headless flags, and "Notes from the trenches"
+- **RetroPortingToolKit Docs**: https://github.com/RetroPortingToolKit/RetroPortingToolkit.com/tree/main/data/docs
+
+## Setup & Build
+
+```bash
+./setup.sh                                          # one-time: submodules, patches, MesenCE, first build
+./build_and_run.sh                                   # windowed, play it
+./build_and_run.sh --frames 3000 --ram-init zeros --miss-log tmp/miss.txt
+```
+
+```bash
+./setup.sh    # Handles venv, submodule checkout, MesenCE, blargg ROMs, cycle backend build
+```
+
+- **First build takes ~35 minutes** on 32 cores, nearly all recomp-ui. Not a hang.
+- **Venv**: `venv/` with `nesasm` — use `venv/bin/python3` for nesasm work only. Venv pip has been broken; never assume a dependency in `pyproject.toml` is installed.
+- **System `python3`** has Pillow + numpy — use it for frame comparison and image analysis.
+- **Never recreate `venv/`** — it is pre-configured
+- **Never `pip install`, `apt install`, or run any package installer without asking first**
+- **New packages go in `pyproject.toml` first** — but venv pip is broken, so verify installs work before depending on them
+
+### Build requirements that are load-bearing
+
+Both scripts pass these explicitly. Removing either breaks the build, usually
+silently or confusingly.
+
+- `-DSDL2_DIR=/usr/lib/x86_64-linux-gnu/cmake/SDL2` — the engine's vendored SDL2
+  ships **Windows libraries only** (`lib/x64/SDL2.lib`, no `.so`) and its config
+  file sets `SDL2_FOUND TRUE` unconditionally. The engine *prepends* it to
+  `CMAKE_PREFIX_PATH`, so without `SDL2_DIR` the default search finds the Windows
+  import lib and the link fails.
+- `-DNESRECOMP_RECOMP_UI="$PWD/external/recomp-ui"` — the engine's auto-detect
+  only looks in `${CMAKE_SOURCE_DIR}/recomp-ui`. Miss it and the build
+  **succeeds**, producing a window with no launcher and no in-game menu.
+
+### MesenCE installation
+Three options (`setup.sh` tries, in order: existing binary → clone and build → report a download URL):
+
+- **Pre-built binary** from the MesenCE releases page → extract and copy `Mesen` to `external/mesence/Mesen`
+- **Build from source**: `cd external/mesence && USE_GCC=true make -j$(nproc)` (needs a .NET SDK; `dotnet` is **not installed on this machine**, so the source build will not succeed here and the prebuilt path is the one that matters)
+
+## Running
+
+```bash
+./build-cycle/nes_game "roms/Crystalis (USA, Europe).nes" [--frames N] [--input schedule] [--shot-every N --screenshot shot.png] [--mem-frame N --mem-out mem.txt] [--miss-log seeds.txt] [--align 0-3] [--save-file FILE] [--frame-log-at mesen --frame-log frames.bin]
+```
+
+- **Interactive**: bare run — window opens, keyboard/gamepad input works
+- **Headless**: any of `--frames`/`--input`/`--screenshot` implies headless — no display needed
+- **Deterministic**: always pass `--ram-init zeros` for comparable runs (pattern RAM otherwise)
+- **ROM** must be at `roms/Crystalis (USA, Europe).nes` (gitignored)
+- **Snapshots**: `--frame-log-at mesen --frame-log frames.bin` writes per-frame CYCFRAME-v2 snapshots (CPU RAM, CIRAM, palette indices, OAM, picture indices) for the co-simulation diff
+- **Battery saves**: headless runs persist **only** with an explicit `--save-file FILE`. A bare headless run silently saves nothing, which reads as "saves are broken". `--no-save` disables both.
+
+### The two output-path traps
+
+- **`--screenshot PATH` writes `PATH` *and* `PATH_<index>.png`** when PATH has no
+  `%` directive. `--screenshot tmp/x/shot.png` yields `shot.png` and
+  `shot.png_02500.png`. Use an explicit `%05d` pattern; expect the stray literal
+  file alongside it.
+- **Every screenshot/frame-dump run gets its own subfolder under `tmp/`**
+  (`tmp/<what-it-is>/`), never the shared top level and never an existing
+  investigation's folder. A per-frame run writes tens of thousands of files and
+  gigabytes; loose in `tmp/` they are impossible to tell apart and impossible to
+  delete selectively. Delete the folder when the investigation is over, and say
+  what it was before you do.
+- **`tmp/` is scratch, so anything a reproduction depends on does not live there**:
+  input schedules and vectors go in `tas/vectors/`, analysis scripts that back a
+  research.md claim go in `tools/`.
+
+### The cheap invariant check on every run
+
+The run's last line reports cycles and native share:
+
+```
+mode=native frames=3000 cycles=89339117 native_cycles=5307051 (5.9%)
+```
+
+`cycles / frames` must land near `341 × 262 / 3 = 29780.5`. **A run that is not
+near 29,780 is not timing right**, and that is the first thing to check before
+looking at anything else.
+
+## Critical Rules
+
+### Never do these without asking the user first:
+
+1. Never install packages (apt, pip, snap, flatpak) without explicit approval
+2. Never recreate `venv/`
+3. Never run `sudo apt-get install` without asking
+4. Never commit without asking — always present what changed first
+5. Never remove pip packages without asking
+6. Never download .deb files or extract packages without asking
+7. Never modify generated C code in `generated/` directly — regenerate via NESRecomp
+8. **Never run `git checkout HEAD -- <file>` or `git restore <file>` on modified files** — always back up to `/tmp/` first (e.g., `cp <file> /tmp/<file>.bak`)
+9. **Never revert working changes without asking** — `git checkout`, `git restore`, and `git stash` all destroy uncommitted work
+10. Never embed ROM-derived bytes in tracked source — no tile/CHR/nametable/attribute/palette arrays, no `.db` dumps, no multi-line disassembly excerpts. Addresses, sizes, and hashes are facts and fine; bulk bytes are not.
+
+### System state:
+
+- **`dotnet` is not installed on this machine**, so MesenCE cannot be built from
+  source here. The prebuilt binary path is the one that works.
+- **MesenCE binary lands at `external/mesence/Mesen`** — gitignored, fetched at
+  setup. xvfb-run + a sandbox that owns the *binary and its `settings.json`* for
+  headless runs (see the MesenCE section).
+- **Available Python packages**: venv holds `nesasm` only (pip broken —
+  `pyproject.toml` entries like capstone/py65 are not installed). System
+  `python3` has Pillow + numpy.
+- Build output is in `build-cycle/` (gitignored; windowed SDL build).
+- ROM files are gitignored and must be placed in `roms/` manually.
+- **MesenCE is the oracle** for this project, when co-simulation starts. Frame
+  reference generation uses the MesenCE binary directly with `--testRunner` mode
+  and the Lua API (`emu.getScreenBuffer()`). Co-simulation compares cycle-backend
+  state (`--frame-log`) and screenshots against MesenCE references.
+
+### Code and build constraints:
+
+- `external/nesrecomp` is a git submodule — changes there need a separate `git commit`, and must not be made at all without going through `patches/`
+- `external/recomp-ui` is a git submodule — **never edit it in place, never commit in it**. Build it from the pinned revision; do not mix headers across revisions (append-only ABI)
+- Generated C code is gitignored — do not edit directly
+- `src/` ships **config only** — currently just `game.toml`. No game bytes: the cycle project reads the user's ROM at configure time (identity-checked) and the binary takes the ROM path at launch.
+- Debug byte dumps belong in `tmp/` (gitignored scratch), never in `src/`. Confirm offsets with `tools/dis65.py` plus a python byte-compare against the ROM before coding.
+- **Pre-commit self-check**: `git status --short` and `git ls-files | grep -Ei '\.(nes|png|ppm|bin|zip)$'` must show no game-derived blobs; any new `static const uint8_t …[]` in `src/` needs ROM-provenance justification or gets rejected.
+- Every third-party addition ships with provenance + license + posture, recorded at add time (never as later cleanup): who made it, under what license (or "no license file found"), and how redistribution is avoided — submodule pointer (own license, never vendored), gitignored + user-fetched (test ROMs, oracle binaries), or credited test fixture (vectors keep in-file + README author credit, link pages instead of re-hosting). Code/deps go in `NOTICE.md`; test data goes in the nearest README.
+- Installed packages (pip/apt) are not distributed — no attribution needed. Code you write from specs (parsers, harnesses) is yours. Data files you didn't create keep their credits intact — never strip author info.
+- **nesrecomp submodule tracks pristine `origin/master`** (`mstan/nesrecomp` @ `2b4fcdb` — the pin must stay fetchable upstream; never commit in the submodule). The checked-out tree is **expected to be clean right now**: there are no active patches. If `git -C external/nesrecomp status` shows dirt, that is not normal, and it is yours to explain before anything else.
+
+## Known Issues (Current State)
+
+### Native coverage is 5.9%, and that is not a defect
+
+94.1% of cycles run on the engine's cycle interpreter. **The interpreter is
+bit-exact** — same PPU, same mapper, same cycle counter — so correctness is
+unaffected and the number must never be reported as a regression on its own.
+
+It matters for two reasons, and only the first is urgent:
+
+1. **A `[[mod_function_hook]]` site only exists in recompiled code.**
+   `hook_site_here()` returns false for an interpreter block. So a hook at an
+   address discovery never reached **compiles cleanly, binds at startup, reports a
+   non-zero callback count, and never fires.** It looks perfectly healthy and does
+   nothing. This is why `docs/plan.md` item 2 precedes any mod work.
+2. Speed. Not a reason to care by itself.
+
+Seeds come from `--miss-log`, which writes `4k:<4K-bank>:<addr> <count>` lines
+that drop straight into `src/cycle_seeds.txt` (referenced by `[game]
+cycle_seed_file`). The count is informational. **Seeding an address that never
+executes is harmless** — the recompiler decodes the same constant ROM bytes the
+interpreter would — so seeds need not be *proven* entry points, only plausible
+ones.
+
+**Do not seed before the oracle comparison exists** (`docs/plan.md` item 1), so
+that a red diff is attributable to a single change.
+
+### `game.toml` is nearly empty, and each absence is deliberate
+
+- **No `cycle_seed_file`** — see above. Required before mods, not before running.
+- **No `[[mod_function_hook]]` sites** — none needed; there are no mods.
+- **Never add a hook's content key as `bytes`** unless you intend to commit
+  ROM-derived bytes. Use `length` + `crc32` (CRC-32 of those bytes at the
+  address, per `nes_crc32()`), which keeps the bytes out of the repo.
+- **Hook sites declare no `id`** — they bind to plugins by address. Sharing one
+  `id` across several sites fails `cyc_hooks_validate`.
+- **No battery/SRAM declaration** — and adding one would be a mistake.
+  `[[sram_map]]` is *not* a battery declaration: it declares ROM **code** mapped
+  through SRAM (Zelda's `$6C90 → $A500`). This cart's 8 KB NVRAM comes entirely
+  from the iNES header's battery bit plus the NES 2.0 size nibble, and the engine
+  wires it to `$6000-$7FFF`, MMC3's `$A001` protect bits, state, and save files
+  with no configuration.
+- **`output_prefix` is inert in a cycle build.** The codegen bridge always passes
+  `--output-prefix game`, which wins over the key. Generated files are always
+  `game_cyc.c` / `game_cyc_bNN.c`.
+- **Most classic `game.toml` directives are ignored by the cycle backend.**
+  `bank_switch`, `trampoline`, `inline_dispatch`, `inline_pointer`, `known_table`,
+  `split_table`, `replace_func`, `force_interp`, `data_region`, `merge_*`,
+  `[[ram_read_hook]]`, `[functions]`, and `push_all_jsr` /
+  `disable_ptr_scan` / `disable_secondary` / `deduplicate_functions` are parsed by
+  the loader and then **unused** by `cyc_codegen.c`. They are legacy
+  function-level codegen. **Do not copy them from an older NESRecomp port
+  expecting them to work.**
+
+### A malformed `game.toml` fails silently, and that is the worst failure mode here
+
+If the TOML does not parse, the recompiler falls back to defaults and **the build
+still succeeds**. Validate every regen on the coverage line: it must show resolved
+entries and no "could not load game config". A dropped key looks exactly like a
+key that was never needed.
+
+Related: TOML tables do not extend. `addr = 0x1234, bank = 0` on one line is
+invalid TOML ("extra chars after value") and silently drops the entry.
+
+### Do not patch the ROM header
+
+`flags6 = 0x42` looks like it encodes vertical mirroring if you read `0x42 & 3`,
+because **bit 1 of flags6 is the battery bit, not a second mirroring bit** —
+nametable arrangement is bit 0 alone, and it is 0, so it is **horizontal**. The
+ROM confirms this on its own: exactly one `STA $A000` exists, at `$B2D3`, right
+after `LDA #$01`, and MMC3 `$A000` bit 0 = 1 selects horizontal.
+
+Patching the header would change `nes_cart_identity`, which the generated code
+and the runtime's own image check are keyed to. **Leave the header alone.**
+
+### The right side of a co-simulation run is not obviously obtainable
+
+Crystalis generates dungeons and derives loot/enemy placement from an RNG in RAM.
+If the cycle backend and MesenCE do not agree on the RNG state before the first
+roll, the two sides diverge within seconds and every later frame is noise. Check
+this with a **60-frame boot comparison** (before any RNG is touched) and extend
+forward frame by frame to find the first divergence — do not diff a 600-frame run
+and reason about the result. See `docs/research.md` §6 and `docs/plan.md` item 1.
+
+### Windowed and headless runs can be different games
+
+This was measured on the sibling project, not here, and it is recorded because it
+will silently invalidate a capture if it recurs: two windowed runs of one schedule
+were byte-identical, but a **headless replay of that same recorded vector
+diverged at frame 4** and ended on different game state. Pacing cannot cause it (a
+cycle model runs a fixed cycle count per frame regardless of host speed) and it
+was never attributed.
+
+**Do not assume a headless replay of a windowed capture reproduces it.** If a
+reproduction depends on a played session, record it (`--record-input`) and analyze
+the capture where it was made. Re-derive rather than citing the sibling project's
+finding as fact about this ROM.
+
+## NESRecomp Submodule Status
+
+**Tracks pristine `origin/master` (`mstan/nesrecomp`, pinned at `2b4fcdb`).** The
+pin stays fetchable upstream; never commit in the submodule. **The tree is
+currently clean and must stay that way**: this project has never needed an engine
+patch, and `patches/active-patches.md` is empty on purpose.
+
+Any patch must be **strictly additive** — it may enable something the engine
+refused, but must not change behaviour for a game that did not ask, because every
+other recomp depends on the engine being a no-op for it. `setup.sh` applies
+`patches/*.patch` after every submodule checkout, so a dirty tree is normal once a
+patch exists and would be documented in `active-patches.md`. See
+`patches/README.md`.
+
+## Codegen Notes
+
+- One labeled C block per ROM instruction, entered per (PRG bank, CPU address); static jumps/branches compile to `goto`s, `cpu.pc` written only when control leaves compiled code
+- Frame boundaries are PPU-driven; `--frame-log-at mesen` aligns snapshot records to Mesen's frame end
+- Discovery starts at the three vectors in the fixed last bank and walks static control flow. For mapper 4 the fixed slot is the last 8 KB; banks are addressed in 4 KB units in seed lines, and **the cycle backend's bank numbering differs from the legacy function-level codegen's** — do not assume a number carries over.
+- The recompiler also supports `[[mod_function_hook]]` (content-keyed subroutine hooks). **None are declared yet.**
+
+## Verification & Testing
+
+### Iterative Testing Procedure
+
+After any `src/game.toml` or `CMakeLists.txt` change:
+
+1. **Rebuild**: `cmake --build build-cycle -j$(nproc)` (configure re-triggers codegen; each revision gets its own generated dir under `build-cycle/cycle-nes_game/`)
+2. **Check the cycles/frame figure** in the run's summary line against 29,780 (§ "The cheap invariant check")
+3. **Confirm no generated C was hand-edited** — `git status --short`
+
+**Known baseline**: stock ROM, no game-specific code — boots, plays its intro,
+reaches the `CRYSTALIS` title screen with a `START / CONTINUE` menu by frame 2500;
+29,779.7 cycles/frame; 5.9% native.
+
+**There is currently no oracle gate.** Adding one is `docs/plan.md` item 1 and is
+the first substantial piece of work available.
+
+### Engine-change procedure (submodule bumps)
+
+Game checks cannot isolate engine regressions, so engine changes get **both** gates:
+
+1. **Game gate**: the co-simulation diff described in `docs/plan.md` item 1, once it exists.
+2. **Engine gate**: `python3 tools/blargg/run_blargg.py --tier cpu` — required, any flip blocks.
+
+**Never run blargg without being asked.** It takes many minutes and it is
+*upstream's* gate, not this project's: blargg tests the engine's CPU/PPU model
+against blargg's test ROMs and says nothing about Crystalis. Running it "to be
+safe", or as an automatic step of a submodule bump, is wasted time — the owner runs
+it when they want to know the engine still passes.
+
+### Verification approach (once the oracle exists)
+
+**Co-simulation against MesenCE** is the primary method:
+
+- Compare cycle state snapshots (`--frame-log`: RAM, CIRAM, palette indices, OAM) byte-exact against MesenCE per video-frame
+- Compare screenshots tolerance-based for eyeballing only — **cross-renderer RGB never matches**, because palette emulation differs. State bytes decide.
+- Mask the sprite palette entry-0 mirrors (`$3F10/$3F14/$3F18/$3F1C`): hardware mirrors them to the backdrop `$3F00` and the engine's model reads the stale bytes. Rendering is unaffected.
+- Uninitialized CIRAM differs at power-on (`--ram-init` covers CPU RAM only); the game fills its nametables within a few frames. Boot-frame diffs are init modelling, not divergence.
+- Join on **video-frame index**, never wall clock.
+
+**C→x86→ROM comparison is unsound** — the recompiled C compiles to x86-64, making
+assembly-level comparison to original 6502 code meaningless. No recompilation
+project uses this approach.
+
+**"Self-agreement is NOT accuracy"** — both sides can be identically wrong. That is
+why a second, independent emulator is the oracle.
+
+### 6502 disassembly (for analysis, not verification)
+
+```bash
+python3 tools/dis65.py "roms/Crystalis (USA, Europe).nes" 9123 8 <file-offset-of-that-address>
+# args: ROM file, hex CPU addr, instruction count, file offset of addr
+```
+
+Official opcodes only, linear sweep (no resync after data). **Dependency-free on
+purpose** — the venv has no working `capstone`/`py65`. System `python3` for
+anything needing Pillow/numpy. Never mix the two interpreters.
+
+File offset for a CPU address in banked PRG:
+
+```
+offset = 16 + (bank4k * 0x1000) + (cpu_addr - 0x8000)
+```
+
+where MMC3 gives 16 KB PRG slots R6 at `$8000` and R7 at `$C000` with the last
+bank fixed at `$E000`, so the 4 KB bank index must be derived from the *currently
+mapped* slot — confirm with the register writes before trusting an offset.
+
+### Frame comparison pipeline (informational only)
+
+```bash
+# Reference frames with MesenCE
+./tools/frame_gen/run_frames.sh "roms/Crystalis (USA, Europe).nes" 100 nes_reference
+
+# Same frames from the cycle backend
+./build_and_run.sh --frames 100 --shot-every 1 --screenshot cyc_shots/shot.png
+
+# Compare
+python3 tools/compare_frames.py --ref nes_reference --recomp cyc_shots --frames 100
+```
+
+Both sides convert to NES palette indices before comparing. The rename step
+(the backend writes `shot_00000.png`, MesenCE writes `frame_0000.png`) is **not
+optional** — the comparison silently reads zero frames without it and reports a
+clean pass. Note the `--screenshot` literal-path trap above.
+
+### MesenCE testrunner (Lua API — MesenCE 2.2.1)
+
+The MesenCE 2.2.1 Lua API differs completely from older versions. **Never use
+`emu.frame()`, `video.exportFrame()`, or `input.set()`** — these do not exist.
+(`os.getenv` works and is used for script parametrization.)
+
+Correct API:
+
+- `emu.addEventCallback(func, emu.eventType.endFrame)` — register callback
+- `emu.getScreenBuffer()` — returns table of RGB integers
+- `emu.getScreenSize()` — returns `{width, height}`
+- `emu.setInput(subport, port, table)` — set controller input
+- `emu.stop()` — stops emulation
+- **`emu.resume()` and `emu.reset()` crash with exit code 255** in `--testRunner` mode
+
+When launched with `--testRunner rom.lua`, MesenCE runs frames automatically. The
+Lua script only registers callbacks — do NOT call `emu.resume()` or `emu.step()`.
+
+Required `settings.json` for headless operation:
+
+- `EnableTestMode: true`
+- `Debug.ScriptWindow.AllowIoOsAccess: true`
+- `Debug.ScriptWindow.ScriptTimeout: 60`
+- `Debugger.BreakOnCpuCrash: false`
+- `Nes.RamPowerOnState: 1` (AllZeros), `Nes.RandomizeMapperPowerOnState: false`, `Nes.RandomizeCpuPpuAlignment: false`
+- **Remove `mesen.lock`** from the Mesen directory before running
+
+**MesenCE reads `settings.json` from the directory its binary sits in — NOT from
+`$HOME`.** Overriding `HOME` does nothing and the real user config is silently
+used instead. The sandbox must own the *executable*: copy `Mesen` + `MesenCore.so`
++ `lib*.so` + `settings.json` into a temp dir and run that copy.
+
+Two more traps in the same script, both of which look like "Mesen produced nothing":
+
+- **`xvfb-run` word-splits the program path.** It execs via `sh -c`, so a path
+  containing spaces (this repo's own path has one) breaks *even when quoted*.
+  `cd` into the sandbox and run `./Mesen`.
+- **After `cd`, relative ROM paths stop resolving.** Pass an absolute ROM path.
+
+Also: `PpuExtraScanlinesBeforeNmi` exists under **both** `Nes` and `Snes` in the
+shipped settings. A naive `grep` matches whichever comes first and reports the
+wrong console's value — read it back with a JSON parser scoped to the section.
+
+## RetroPortingToolKit Rules
+
+Reference: https://github.com/RetroPortingToolKit/RetroPortingToolkit.com/tree/main/data/docs
+
+### House Invariants (from 05_agents/02_house-invariants)
+
+1. **No stubs** — Never create stub functions that return default values
+2. **Fix the tool, not generated code** — If generated code is wrong, fix the recompiler or game.toml config
+3. **Find first divergence** — When a port breaks, find the FIRST frame where it differs from the oracle
+4. **Classify the layer** — Is the divergence in codegen, runner, config, or game logic?
+5. **Fix the source** — Fix the root cause, not the symptom
+6. **Dispatch misses are blocking** — Every `call_by_address` target must be a recompiled function
+7. **Never edit generated/ directly** — Always regenerate via NESRecomp
+8. **Align on hardware events** — Prefer VBlank, DMA completion, timer overflow over frame numbers
+9. **Use always-on traces** — Ring buffers recording before the bug happened
+10. **Unknown is allowed** — Guessing is worse than saying "unknown"
+
+### Verification Rituals (from 05_agents/03-verification-rituals)
+
+- Dispatch misses must be zero
+- Co-sim must match (RAM state at checkpoints)
+- Frame hashes must match
+- A green build is weak evidence — a green test suite is stronger
+- Use hardware events, not frame numbers
+- **Prove the harness can see the effect first** — a negative result from a tool never tested against a known positive is not a negative result
+
+### Failure Modes (from 05_agents/04-failure-modes)
+
+1. **Stubbing** — Creating fake functions instead of fixing the real issue
+2. **Wrong fix** — Fixing the symptom, not the cause
+3. **Ignoring first divergence** — Not finding the first frame where things break
+4. **Overfitting** — Making changes that work for one frame but break others
+5. **Config blindness** — Not checking game.toml for missing directives
+6. **Generated code editing** — Editing generated/ files directly (they get overwritten)
+7. **Submodule staleness** — Not keeping the nesrecomp submodule up to date
+8. **Bank switching bugs** — Overriding the mapper's bank-switch with a wrong dispatch override
+9. **NMI handler issues** — Calling RTI-based functions as C functions
+10. **Input not wired** — Not connecting host input to game controller reads
+11. **The wrong layer** — A change in the right layer for the wrong reason
+
+### What "done" means
+
+Booting is not done. The checklist: file identity works · title screen renders ·
+input works · gameplay reachable · saves/loads work · audio behaves · menus work ·
+dispatch misses resolved · **compared against a reference**. This project is at
+the third-and-a-halfth of that list.
+
+## Configuration Files & Locations
+
+| Path | Purpose |
+|------|---------|
+| `CMakeLists.txt` | Game project (root). Wraps the submodule's `runner/cyc/project.cmake`, adds `CXX`, and will carry `HOST_EXTRAS` + `MODS` + `GAME_ID` when mods exist |
+| `src/game.toml` | Recompiler config. Currently the display `name` only, with a comment recording why every other key is absent |
+| `roms/Crystalis (USA, Europe).nes` | The ROM (gitignored). Payload CRC32 `bbe393db`, SHA-1 `b96979921e09a1037a3de17d86f88a119d1a495a` |
+| `docs/research.md` | Measurements, each with the command that produced it |
+| `docs/plan.md` | The open-items list, in priority order |
+| `patches/` | Active engine patches applied by `setup.sh` (**none**); `active-patches.md` is the record and it is empty |
+| `external/nesrecomp/` | Pinned engine submodule, currently pristine |
+| `external/recomp-ui/` | Pinned launcher + in-game menu — never edit in place, never commit in it |
+| `external/mesence/` | MesenCE oracle (gitignored, fetched at setup) |
+| `external/nes-test-roms/` | blargg suite (gitignored, via `setup.sh` or `tools/blargg/run_blargg.py --fetch`) |
+| `tools/` | Harnesses — nearly empty. `dis65.py`, `compare_frames.py`, `tas/`, `frame_gen/` are the ones to port first (`docs/plan.md`) |
+| `tas/vectors/` | Recorded input vectors |
+| `build-cycle/` | Cycle backend build (gitignored) |
+| `build-cycle/config.ini` | Launcher settings and bindings; delete to restore defaults |
+| `pyproject.toml` | Python config, plus `[tool.blargg]` defaults for the harness |
+| `tmp/` | Scratch. Per-investigation subfolders only. Nothing a reproduction depends on |
+
+## Keybinds
+
+- Player 1: A=Z, B=X, Select=\, Start=Return, Up=Up, Down=Down, Left=Left, Right=Right
+- Gamepad 1: A=a,b; B=x,y; Select=back; Start=start; Up/Down/Left/Right=d-pad
+
+## MesenCE Lua API Quick Reference
+
+### Memory
+
+- `emu.read(addr, memType, debug)` / `emu.write(addr, value, memType)` / `emu.read16` / `emu.write16` / `emu.read32` / `emu.write32`
+- `emu.convertAddress(addr, memType)` — live CHR/PRG bank mapping
+- `emu.getMemorySize(memType)`
+
+**Prefer the `*Debug` memory types** (`nesDebug`, `nesPpuDebug`). Plain reads have
+side effects: reading `$2002` clears the status latch, reading `$4016` advances the
+shift register.
+
+### CPU
+
+- `emu.getCpuState(cpuType)` / `emu.setCpuState(state, cpuType)`
+- `emu.getCpuCycleCount()` / `emu.getMasterClock()`
+
+### Events/Callbacks
+
+- `emu.addEventCallback(func, eventType)` / `emu.removeEventCallback(ref, eventType)`
+- `emu.addMemoryCallback(func, callbackType, addr1, addr2, cpuType, memType)` — memory watch/breakpoint; the who-wrote-this-address probe
+- **CDL tables are 0-indexed in a 1-indexed language.**
+
+### Video
+
+- `emu.getScreenSize()` / `emu.getScreenBuffer()` / `emu.getPixel(x, y)`
+- `emu.takeScreenshot(path)`
+
+### Input
+
+- `emu.setInput(buttons, port, subport)` — **only safe in `emu.eventType.inputPolled`**
+- `emu.getInput(port, subport)`
+
+### State
+
+- `emu.getState()` / `emu.setState(state)` / `emu.createSavestate(path)` / `emu.loadSavestate(path)`
+- `emu.reset()` — **crashes in `--testrunner` mode (exit 255)**
+- `emu.resume()` — **crashes in `--testrunner` mode (exit 255)**
+- `emu.stop(reason)` / `emu.breakExecution()` / `emu.step(stepType)`
+- `createSavestate` only works inside `exec` callbacks
+
+### Debug
+
+- `emu.getCdlData(memType)` / `emu.getAccessCounters()` / `emu.resetAccessCounters()` / `emu.getRomInfo()`
+
+### Event Types
+
+`emu.eventType.inputPolled` (the only safe point for `setInput`) · `startFrame` ·
+`endFrame` · `Nmi` · `Irq` · `Reset` · `StateLoaded` · `StateSaved` ·
+`CodeBreak` · `HaltStarted` · `HaltEnded`
+
+### Memory Types (NES)
+
+`nesInternalRam` (`$0000-$07FF`) · `nesPrgRom` · `nesChrRom` ·
+`nesNametableRam` (`$2000-$2FFF`) · `nesPaletteRam` · `nesSpriteRam` (OAM,
+`$0000-$00FF`) · `nesSecondarySpriteRam`
+
+### CPU Types
+
+`emu.cpuType.nes`
+
+### Settings for Headless
+
+`EnableTestMode: true` · `Debug.ScriptWindow.AllowIoOsAccess: true` ·
+`Debug.ScriptWindow.ScriptTimeout: 60` · `Nes.RamPowerOnState: 1` ·
+`Nes.RandomizeMapperPowerOnState: false` · `Nes.RandomizeCpuPpuAlignment: false` ·
+remove `mesen.lock`
+
+**`settings.json` sits beside the binary, not in `$HOME`.** See the MesenCE
+section above.
+
+### Logs
+
+**`--testRunner` stdout carries no logs.** Everything a script produces must be
+written to a file via `io.open`, or captured by `emu.takeScreenshot`.

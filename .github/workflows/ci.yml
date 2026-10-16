@@ -1,0 +1,76 @@
+# CI — ROM-less validation only
+#
+# This repository ships no ROM, so CI cannot build the game. What it can do is
+# check everything that does not need one, and fail fast on the mistakes that are
+# cheap to make and expensive to discover late: a shell script that does not
+# parse, Python that does not compile, a game.toml that is not valid TOML, and
+# game bytes that found their way into the tree.
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+
+      - name: Install tooling
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build
+          pip install --upgrade pip
+
+      - name: Build the recompiler (pure C11, no SDL, no ROM)
+        run: |
+          cmake -S external/nesrecomp/recompiler -B build-recompiler -G Ninja
+          cmake --build build-recompiler
+
+      - name: Shell scripts parse
+        run: |
+          bash -n setup.sh
+          bash -n build_and_run.sh
+          for f in tools/frame_gen/run_frames.sh tools/play_record.sh; do
+            [ -e "$f" ] && bash -n "$f"
+          done
+          echo "shell scripts OK"
+
+      - name: Python compiles
+        run: python3 -m compileall -q tools/
+
+      - name: game.toml is valid TOML
+        run: |
+          python3 - <<'PY'
+          import tomllib
+          with open('src/game.toml', 'rb') as fh:
+              cfg = tomllib.load(fh)
+          assert 'game' in cfg, "game.toml has no [game] table"
+          print("game.toml OK:", cfg['game'])
+          PY
+
+      - name: No game bytes in the tree
+        run: |
+          # The ROM itself is gitignored; this catches a copy that landed
+          # somewhere else, plus the other bulk-binary shapes a ROM can take.
+          if git ls-files | grep -Ei '\.(nes|fds|zip|7z|rar)$'; then
+            echo "::error::game-derived blobs are tracked in this repository"
+            exit 1
+          fi
+          echo "no tracked game blobs"
+
+      - name: MesenCE sandbox note
+        run: |
+          if [ -e external/mesence/Mesen ]; then
+            echo "external/mesence/Mesen exists and should be gitignored"
+            git check-ignore -q external/mesence/Mesen || {
+              echo "::error::the MesenCE binary is not ignored"
+              exit 1
+            }
+          fi
+          echo "ok"

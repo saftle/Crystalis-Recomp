@@ -1,0 +1,34 @@
+[project]
+name = "crystalis-recomp"
+version = "0.1.0"
+description = "Crystalis (NES) static recompilation via NESRecomp, cycle-accurate backend"
+requires-python = ">=3.10"
+dependencies = [
+    "nesasm>=0.0.8",
+    "lexical>=0.0.3",
+    "capstone>=5.0.7",
+    "py65>=1.2.0",
+]
+
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = []
+
+[tool.pip]
+require-hashes = false
+
+# Defaults for tools/blargg/run_blargg.py (CLI flags override all of these).
+# roms_dir is relative to the repo root.
+#
+# Note: this venv's pip has historically been broken, so these dependencies may
+# never actually install. `tools/dis65.py` deliberately has no dependencies at
+# all for that reason, and system python3 (Pillow + numpy) is what the frame and
+# image tooling uses. Do not mix the two interpreters.
+[tool.blargg]
+roms_dir = "external/nes-test-roms"
+max_frames = 3600
+wall_timeout = 120
+tier = "all"

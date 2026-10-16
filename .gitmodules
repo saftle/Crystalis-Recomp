@@ -1,0 +1,8 @@
+# Pinned submodules. Never floated: the engine's codegen and the launcher's C
+# ABI both change, and an unpinned bump silently upgrades the build.
+[submodule "external/nesrecomp"]
+	path = external/nesrecomp
+	url = https://github.com/mstan/nesrecomp.git
+[submodule "external/recomp-ui"]
+	path = external/recomp-ui
+	url = https://github.com/RetroPortingToolKit/recomp-ui.git

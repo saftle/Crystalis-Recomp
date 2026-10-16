@@ -1,0 +1,292 @@
+# Crystalis Recomp — Research Notebook
+
+> Status: the stock ROM builds, boots and runs on the cycle-accurate backend with
+> zero game-specific work. Title screen and menu render by frame 2500. **Nothing
+> has been co-simulated against an oracle yet**, so no accuracy claim is made
+> anywhere in this repository. Every number below was measured on this machine on
+> the date in its section, and the command that produced it is given with it.
+
+Sections are numbered and **never renumbered** — a section that is superseded gets
+struck through, and the rest keep their numbers, because `research §N` is a stable
+handle cited from `AGENTS.md`, `README.md` and `plan.md`.
+
+## Summary of Findings
+
+1. **Crystalis needs no game-specific work to run.** Mapper 4 (MMC3) with 256 KB
+   PRG is the engine's most-exercised non-NROM board, and the stock ROM boots,
+   runs its intro, and reaches the title screen and its menu (§1, §2).
+2. **Static discovery reaches very little of this ROM: 5.9% of cycles run
+   recompiled code** over a 3000-frame boot (§3). That is *informational, not a
+   defect* — the interpreter is bit-exact, so correctness is unaffected — but it
+   is the single biggest known gap, and it is a hard prerequisite for any future
+   mod hook (§3.1).
+3. **Timing is right.** ~29780 cycles/frame against an NTSC model value of
+   29780.5 (§2).
+4. **Horizontal mirroring, not vertical** — confirmed in the ROM's own single
+   `STA $A000`, not just the header bit (§1).
+
+---
+
+## 1. ROM Technical Specifications
+
+Measured from the header of `roms/Crystalis (USA, Europe).nes`, and cross-checked
+against the ROM's own code where the header is ambiguous.
+
+| | |
+|---|---|
+| Title | Crystalis (*Nihon Tōken Densetsu: Ninja Ryūkenden*) |
+| Region | USA / Europe (SNK 40th Anniversary Collection release) |
+| Format | iNES 2.0, header `4e 45 53 1a 10 10 42 08 00 00 70 00 00 00 00 01` |
+| **Mapper** | **4 (MMC3)** |
+| PRG ROM | 256 KB (16 × 16 KB) |
+| CHR ROM | 128 KB (16 × 8 KB), no CHR RAM |
+| **Mirroring** | **Horizontal** — see the note below |
+| Battery | **Yes** — 8 KB NVRAM at `$6000-$7FFF` |
+| Trainer | No |
+| Four-screen | No |
+| TV system | NTSC |
+| Payload CRC-32 | `BBE393DB` (payload after the 16-byte header) |
+| Payload SHA-1 | `b96979921e09a1037a3de17d86f88a119d1a495a` |
+| File size | 393,232 bytes |
+
+### The header bits are worth reading carefully
+
+`flags6 = 0x42`. Read as a byte this looks like it encodes vertical mirroring,
+because `0x42 & 3 == 2` — but **bit 1 of flags6 is the battery bit, not the
+second mirroring bit**. The nametable arrangement is bit 0 alone, and it is 0.
+
+That resolves to **horizontal**, which the ROM confirms on its own: there is
+exactly one `STA $A000` in the whole program, at `$B2D3`, immediately after
+`LDA #$01`. For MMC3 `$A000` bit 0 = 1 selects horizontal, and the engine
+implements `value & 1 → horizontal` (`external/nesrecomp/runner/cyc/hw_mapper.c`,
+`mmc3_write`). Header and hardware agree, so nothing needs patching.
+
+**Do not "fix" this header.** Patching it to the other arrangement would change
+the cartridge's identity (`nes_cart_identity`), which is what the generated code
+and the runtime's own image check are keyed to.
+
+### Battery-backed RAM needs no configuration
+
+The engine derives it entirely from the header: mapper 4 is a WRAM board, bit 1
+of flags6 sets battery, and `NES 2.0` header byte 10 (`0x70`) states 64 << 7 =
+8192 bytes of PRG-NVRAM explicitly. The result is 8 KB of work RAM at
+`$6000-$7FFF`, with MMC3's `$A001` protect bits honoured, not zeroed at power-on,
+and included in state and in save files. **There is no `game.toml` key for this,
+and adding one would be wrong** — `[[sram_map]]` is an unrelated feature (it
+declares ROM *code* mapped through SRAM, as on Zelda).
+
+Not yet measured, and worth measuring: whether the game actually writes its save
+state in a stock 600-frame boot, and whether a save round-trips. Plan item 3.
+
+---
+
+## 2. First Cycle-Backend Run — Stock ROM, No Game-Specific Work
+
+```bash
+cmake -S . -B build-cycle \
+  -DNESRECOMP_ROM="$PWD/roms/Crystalis (USA, Europe).nes" \
+  -DNESRECOMP_GAME_CONFIG="$PWD/src/game.toml" \
+  -DNESRECOMP_HEADLESS=OFF \
+  -DNESRECOMP_RECOMP_UI="$PWD/external/recomp-ui" \
+  -DSDL2_DIR=/usr/lib/x86_64-linux-gnu/cmake/SDL2
+cmake --build build-cycle -j$(nproc)
+./build-cycle/nes_game "roms/Crystalis (USA, Europe).nes" \
+  --frames 3000 --ram-init zeros --miss-log tmp/coverage/miss.txt \
+  --shot-every 500 --screenshot tmp/coverage/shot_%05d.png
+```
+
+| | 600 frames | 3000 frames |
+|---|---|---|
+| PPU implementation | LLE (build-fixed) | LLE (build-fixed) |
+| Total cycles | 17,865,915 | 89,339,117 |
+| Cycles / frame | 29,776 | 29,779.7 |
+| Native cycles | 1,052,212 (**5.9%**) | 5,307,051 (**5.9%**) |
+| Interpreted (ROM) | 94.1% | 94.1% |
+| Interpreted (RAM) | 1,149 (0.0%) | 8,338 (0.0%) |
+| Interpreter entry points | — | 1,811 distinct addresses |
+
+The NTSC model value is `341 × 262 / 3 = 29780.5` cycles per frame. Measured
+29,779.7 is a 0.03% difference and is frame-boundary rounding, not drift. **This
+is the expected result for a cycle-accurate build of an NTSC cart** and is the
+first thing worth checking: a run that is not near 29780 is not timing right.
+
+### What the game actually did
+
+The frames are not a smoke test that merely exited zero — they are a boot.
+
+| Frame | What is on screen |
+|---|---|
+| 0 | solid grey (`#666666`), the SNK fade-up |
+| ~200 | the SNK logo on white |
+| ~300 | `1997, October 1,` / `The END DAY` — the intro story |
+| ~500 | `Savage war engulfs the world` / `Civilization is destroyed.` |
+| ~1500 | `Those surviving vowed not to repeat their mistake of the past and erected a great tower in the sky…` over the tower |
+| ~2000 | further story text |
+| **~2500** | **the `CRYSTALIS` title screen with a `START / CONTINUE` menu** |
+
+**So the baseline is: it boots, it plays its intro, and it reaches an interactive
+title screen.** That is what "no game-specific work needed" is worth, and it is
+the state every later measurement should be compared against.
+
+### Two build facts worth recording
+
+- **A full build from a cold checkout takes ~35 minutes** on 32 cores, nearly all
+  of it recomp-ui (Dear ImGui) rather than the cycle model. Expect it; do not
+  assume a hang.
+- `--screenshot PATH` writes `PATH` **and** `PATH_<index>.png` when PATH contains
+  no `%` directive. `shot_%05d.png` is taken literally as a filename, which is
+  why a `shot_%05d_02500.png` also appears. **Pass an explicit index pattern**,
+  e.g. `--screenshot tmp/x/shot_%05d.png`, and expect the stray literal file.
+
+---
+
+## 3. Native Coverage: 5.9%, and Why It Is the First Thing to Fix
+
+`mode=native frames=3000 native_cycles=5307051 (5.9%)`. For comparison, the
+sibling Super Dodge Ball recomp runs at ~74% on its stock ROM.
+
+**This is not a correctness defect and must not be reported as one.** The cycle
+interpreter is bit-exact: the same PPU, the same mapper, the same cycle counter.
+The cost is speed, and — much more importantly — one structural limitation
+described in §3.1. Native share is informational, never a gate.
+
+### Why the number is low
+
+Crystalis is a large, heavily banked cart: 64 four-KB banks. Static discovery
+starts at the three vectors in the fixed last bank and walks direct control flow,
+and a game that dispatches through tables and indirect jumps leaves most of the
+cart unreachable that way. The miss log shows the shape plainly — long **runs of
+consecutive addresses**, which is one large routine executing interpreted rather
+than thousands of scattered one-instruction misses:
+
+```
+4k:24:8028 1
+4k:24:802B 1      <- 4k bank $24 = 8 KB bank $18; consecutive, so a whole
+4k:24:802E 1         routine, reached dynamically
+4k:24:8030 1
+...
+```
+
+1,811 distinct addresses is the size of the problem, not its difficulty.
+
+### Measuring it
+
+```bash
+./build-cycle/nes_game "roms/Crystalis (USA, Europe).nes" \
+  --frames 3000 --ram-init zeros --miss-log tmp/coverage/miss.txt
+```
+
+`--miss-log` writes `4k:<4K-bank>:<addr> <count>` lines, mergeable across runs.
+They drop straight into a `src/cycle_seeds.txt` (`[game] cycle_seed_file`), one
+per line, with the count informational. Seeding an address that never executes
+is harmless — the recompiler decodes the same constant ROM bytes the interpreter
+would — so seeds do not need to be *proven* entry points, only plausible ones.
+
+**Do not do this yet.** Seeds raise native share and make future hook sites
+possible, but they are worth adding once there is an oracle comparison in place,
+because a red co-simulation diff is far cheaper to attribute while the
+configuration is still the stock one. Plan item 2.
+
+### 3.1 The consequence that actually matters: hooks need recompiled code
+
+The engine emits a `[[mod_function_hook]]` site only where there is recompiled
+code to emit it into (`hook_site_here()` returns false for an interpreter
+block). So **a mod hook declared at an address discovery never reached compiles
+cleanly, binds at startup, reports a callback count, and never fires.** It looks
+completely healthy and does nothing.
+
+This is the reason a mod cannot be written before the seeds are in place, and it
+is worth stating here rather than rediscovering it later. It also means a
+`--miss-log` run is a **prerequisite** for any mod work on this ROM, not an
+optimisation.
+
+---
+
+## 4. Not Yet Measured
+
+Written down so the gaps are visible rather than assumed away.
+
+| | Why it matters | Plan item |
+|---|---|---|
+| Co-simulation against MesenCE | **The** accuracy gate. Nothing here claims accuracy until RAM/OAM/palette/CIRAM are byte-exact per frame | 1 |
+| blargg CPU suite on this engine | A statement about the engine, not about Crystalis. Protects a future submodule bump | 4 |
+| Input reaching the guest | Whether the title menu accepts a button press at all. Trivially testable and currently untested | 1 |
+| Native coverage after seeding | §3 is the baseline this would be compared against | 2 |
+| Battery save write and round-trip | The cart is battery-backed; persistence is a real user-visible behaviour | 3 |
+| MMC3 IRQ (`$C000`/`$C001` latch) | Crystalis uses split-screen scroll on some screens, which is the classic MMC3-scanline-counter user. Whether it drives the IRQ at all is unmeasured | 5 |
+| Sprite behaviour / flicker | Crystalis is not known for it, unlike its sibling project. **Measure before assuming either way** | 6 |
+| Cycle seeding headroom vs. total build time | Each seed can grow the generated C | 2 |
+
+---
+
+## 5. Tooling and Infrastructure Notes
+
+Engine and harness facts that cost time to find and are not obvious from the
+engine's own README.
+
+- **The vendored SDL2 is Windows-only.** `external/nesrecomp/runner/external/SDL2`
+  ships `lib/x64/SDL2.lib` and no `.so`, and its `sdl2-config.cmake` sets
+  `SDL2_FOUND TRUE` unconditionally. Because `cyc.cmake` *appends* that directory
+  to `CMAKE_PREFIX_PATH`, and `CMAKE_PREFIX_PATH` is searched before system
+  prefixes, a windowed Linux build **without** `-DSDL2_DIR` picks the Windows
+  import lib and fails at link. `build_and_run.sh` and `setup.sh` both pass
+  `-DSDL2_DIR=/usr/lib/x86_64-linux-gnu/cmake/SDL2`; that is load-bearing.
+- **recomp-ui must be passed explicitly.** The engine's auto-detect only looks in
+  `${CMAKE_SOURCE_DIR}/recomp-ui`, and our checkout is at `external/recomp-ui`.
+  Silently, the build succeeds and you get a window with no launcher and no
+  in-game menu.
+- **`output_prefix` in `game.toml` is inert in a cycle build.** The codegen bridge
+  always passes `--output-prefix game`, which wins. Generated files are always
+  `game_cyc.c` / `game_cyc_bNN.c`.
+- **Most of the classic `game.toml` directives are ignored by the cycle backend.**
+  `bank_switch`, `trampoline`, `inline_dispatch`, `known_table`, `split_table`,
+  `replace_func`, `force_interp`, `data_region`, `merge_*` and `sram_map` are
+  parsed and then unused by `cyc_codegen.c`. They are legacy function-level
+  codegen. Do not copy them from an older NESRecomp port expecting them to work.
+- **A silently-falling-back config is the worst failure mode in this toolchain.**
+  If the TOML fails to parse, the recompiler falls back to defaults and the build
+  still succeeds. Validate every regen on the coverage line showing resolved
+  entries and no "could not load game config".
+
+---
+
+## 6. Open Questions About This Cart
+
+Things that are known to be worth knowing and are deliberately not answered yet,
+each because answering it needs a measurement rather than a guess.
+
+- **Is the RNG stateful in a way that will break co-simulation?** Crystalis
+  generates dungeons procedurally and derives loot and enemy placement from an
+  RNG in RAM. If the cycle backend and MesenCE reach the same RNG state before
+  frame 0, a co-simulation run stays comparable; if the power-on RNG differs even
+  slightly, the two sides diverge within seconds of entering the first dungeon and
+  every later frame is noise. **This is the single biggest risk to the project's
+  verification plan** and should be answered by a 60-frame boot comparison that
+  stops before any RNG is touched, then extended frame by frame. Plan item 1.
+- **Does the game use work RAM at `$6000` for code?** The engine reports 8,338
+  interpreted RAM cycles over 3000 frames, and says explicitly that no capture view
+  covers CPU RAM code. Whether that is data misread as code or a genuine RAM
+  routine matters only if a mod ever needs it — and `--capture-log` is the tool.
+- **Vertical split on any screen?** Crystalis shows a HUD and a playfield
+  together in several places. If the MMC3 scanline IRQ is in use, that is a timing
+  path the engine models differently from a naive renderer, and it is worth
+  confirming the picture is right rather than assuming.
+
+---
+
+## 7. Prior Art Consulted
+
+- **Super Dodgeball Recomp** (sibling project) — the structural template for
+  this repository: the cycle-backend build, the co-simulation gate shape, the
+  seed-file discipline, and the documentation conventions. Its game-specific
+  findings (sprite flickering, widescreen, margin sprites) are **not** inherited;
+  nothing about them is known to apply to Crystalis and the questions are
+  re-opened in §4.
+- **NESRecomp upstream docs** — `runner/cyc/PROJECTS.md` (integration contract),
+  `MAPPERS.md` / `MAPPER_CATALOG.md` (mapper 4 is one of the most-exercised
+  boards), `docs/MOD_PACKAGES.md` (mod manifest format), `README.md` (seed files
+  and native coverage).
+- **RetroPortingToolKit documentation** — the house invariants, verification
+  rituals and failure modes reproduced in `AGENTS.md`.
+- **MesenCE 2.2.1** — the oracle. Its Lua API differs substantially from older
+  Mesen builds; `AGENTS.md` carries the cheat-sheet and the traps.

@@ -1,0 +1,95 @@
+# Crystalis Recomp
+
+## Attribution
+
+**Crystalis recompilation and integration work**
+
+- Copyright 2026 Saftle
+- Licensed under the PolyForm Noncommercial License 1.0.0, see
+  [LICENSE.md](LICENSE.md)
+
+No game-specific C exists yet. Everything this repository contributes over the
+engine is `CMakeLists.txt`, `src/game.toml` and the surrounding scripts — and
+the licence above covers those. If mods are added later, their implementation is
+a source file in `src/` and falls under the same terms; note that a `.nesmod`
+manifest package cannot be licensed separately from the code it declares,
+because it is a pointer, not an implementation.
+
+**NESRecomp**, which this project is built on
+
+- Copyright 2026 Matthew Stanley and contributors
+- <https://github.com/mstan/nesrecomp>
+- Licensed under the PolyForm Noncommercial License 1.0.0
+
+`external/nesrecomp` is a separate repository included as a pinned submodule and
+carries its own license and third-party attribution. It is **currently
+unmodified** — this project has never needed an engine patch (see
+`patches/active-patches.md`).
+
+**recomp-ui**, the launcher and in-game menu for the windowed build
+
+- Copyright 2026 Matthew Stanley and contributors
+- <https://github.com/RetroPortingToolKit/recomp-ui>
+- Licensed under the MIT License
+
+Pinned as a submodule at `external/recomp-ui/`, whose own LICENSE and third-party
+attribution (Dear ImGui, stb_\*, tinyfiledialogs — each retaining its own license)
+travel with that checkout. Built from source into `nes_game`. There is no prebuilt
+recomp-ui binary and none is redistributed here.
+
+**MesenCE**, the verification oracle
+
+- Copyright the MesenCE contributors — <https://github.com/nesdev-org/MesenCE>
+- Fetched at setup time and gitignored, never committed. It carries its own
+  license; see that repository.
+
+**SDL2** is a system dependency resolved at configure time (`-DSDL2_DIR` pointing
+at the system SDL2 CMake config) and is not shipped here. SDL2 itself is
+zlib-licensed, Copyright Sam Lantinga and contributors.
+
+## Game content and rights holders
+
+This repository contains no Crystalis ROM and no assets extracted from one. The
+recompilation configuration describes addresses, layout and hashes only. You must
+supply your own legally obtained copy of the ROM.
+
+Crystalis (日本刀剣伝説 *Nihon Tōken Densetsu: Ninja Ryūkenden*, "Crystalis")
+was developed by **Compile** (Compile Heart, formerly MSX) and originally
+published by **SNK** in 1989 for the Japanese MSX2 and Famicom. The North
+American release was published by SNK of America. Rights to the series have
+passed between entities since, including Compile Heart and SNK. The ROM this
+project targets is the one included in **SNK's 40th Anniversary Collection**,
+which is a re-release of that original and carries no modifications of its own.
+
+*Mailer Bound*, *Ninja Ryūkenden* and the related Compile titles are covered by
+the same rights.
+
+**This project is not affiliated with, endorsed by, sponsored by, or approved by
+Compile, Compile Heart, SNK, Nintendo, or any other company holding rights in
+the game, nor by any of their parents, subsidiaries, affiliates, successors or
+assignees.** It is an independent non-commercial fan project. Trade, brand and
+product names are used only to identify the hardware and software recompiled here
+and to credit the tools it builds on, and remain the property of their respective
+owners. *Crystalis* is a trademark of its respective owner.
+
+The license in this repository covers the source code here. It grants no rights
+to the game itself.
+
+A build of this project produces a statically recompiled — machine-translated —
+build of the original 6502 code. That is inherent to static recompilation and is
+the distribution model used by other recompilation projects. No prebuilt binary is
+distributed here: the generated C, the built executable and the build directory are
+gitignored, and the game's code and assets are not included in any form.
+
+## AI disclosure
+
+This project was developed with the assistance of AI coding agents, which were
+used for the project scaffolding, the build and setup scripts, the
+configuration, and substantial parts of the documentation. The human maintainer
+directs the work, reviews the output, decides what ships, and is responsible for
+the contents of this repository.
+
+The upstream projects this builds on — NESRecomp, recomp-ui, MesenCE and the
+RetroPortingToolKit documentation — are not covered by this statement. Each
+carries its own authorship, its own licensing and its own account of how it was
+built, published by its own authors; the attribution is recorded above.

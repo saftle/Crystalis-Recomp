@@ -1,0 +1,61 @@
+# Crystalis (USA, Europe) — NESRecomp game config, cycle backend.
+#
+# The cycle recompiler needs almost nothing here to be correct, and that is the
+# point of recording it: the board model comes from the ROM header and the
+# mapper ID, not from this file. Crystalis is mapper 4 (MMC3), 256 KB PRG and
+# 128 KB CHR, horizontal mirroring, with 8 KB of battery-backed work RAM at
+# $6000-$7FFF — all of which the engine derives from the iNES header. Discovery
+# starts at the vectors in the fixed last bank and walks static control flow.
+#
+# So this file currently carries exactly one thing: a title for the window and
+# for recomp-ui's launcher. Everything else it could carry is a measurement
+# waiting to be taken — see docs/research.md.
+#
+# output_prefix is inert in a cycle build: the project's codegen bridge always
+# passes --output-prefix game, which wins over this key. It is kept because it
+# documents the cart identity, and because the legacy function-level runner
+# (retired upstream's primary path is the cycle backend) would read it.
+
+[game]
+output_prefix = "Crystalis_(USA,_Europe)"
+name = "Crystalis (USA, Europe)"
+
+# Deliberately absent, and each absence is a finding waiting to be made:
+#
+#   cycle_seed_file = "cycle_seeds.txt"
+#       Recompiler discovery roots, merged from a --miss-log run. The stock ROM
+#       needs none for correctness — anything the interpreter runs is still
+#       bit-exact, just slower, and native share is informational, never a
+#       gate. It becomes required the moment a [[mod_function_hook]] site lands
+#       in code static discovery never walks: a hook site only exists in
+#       recompiled code, so a hook in interpreted code compiles, binds, and
+#       never fires. Measure first with:
+#
+#           nes_game ROM --frames 3000 --input VECTOR --miss-log seeds.txt
+#
+#   [[mod_function_hook]] sites
+#       Content-keyed (length + crc32) subroutine hooks for mods. Never key a
+#       site by `bytes` — that commits ROM-derived bytes to the repository.
+#       Sites carry no `id`: sharing one across several sites fails
+#       cyc_hooks_validate.
+#
+#   cycle_inline_jsr / cycle_capture_file
+#       For subroutines called with inline arguments, and for code the game
+#       copies into RAM. Neither is a known Crystalis shape; do not add one on
+#       a guess.
+#
+#   [[sram_map]]
+#       NOT a battery declaration. The engine sizes and enables the 8 KB NVRAM
+#       from the header's battery bit, persists it to <exe>/saves/, and applies
+#       MMC3's $A001 RAM-protect bits, with no key here. [[sram_map]] exists for
+#       the other case entirely — a cartridge that maps a region of *ROM code*
+#       through SRAM (Zelda's $6C90 -> $A500), which is not this cart.
+#
+#   console = "nes"
+#       The analog output stage. Worth measuring once there is a picture to
+#       compare, not worth assuming.
+#
+# Legacy function-level directives (bank_switch, extra_func, trampoline,
+# inline_dispatch, known_table, split_table, replace_func, force_interp,
+# data_region, merge_*) are parsed by the loader and IGNORED by the cycle
+# backend. Do not copy them from an older NESRecomp port.

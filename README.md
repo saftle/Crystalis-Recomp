@@ -1,0 +1,354 @@
+# Crystalis Recomp
+
+**Crystalis** (*Nihon Tōken Densetsu: Ninja Ryūkenden*, NES, 1989) recompiled to
+native C and running on your PC.
+
+Not an emulator. The cartridge's 6502 machine code is translated to C at build
+time — one labelled block per ROM instruction, with every CPU cycle's bus
+activity written out — then compiled to native code and run against a
+cycle-accurate model of the console: 6502, PPU, APU, DMAs and the MMC3 mapper.
+There is no interpreter in the hot path and nothing is decoded at runtime.
+
+You bring the ROM. Nothing from the cartridge ships here.
+
+| | |
+|---|---|
+| **Runs** | boots, plays the intro, reaches the `CRYSTALIS` title screen and its `START / CONTINUE` menu by frame 2500 |
+| **Timing** | ~29,780 cycles/frame against an NTSC model value of 29,780.5 |
+| **Verified against** | **nothing yet — see [`docs/plan.md` 1](docs/plan.md)** |
+| **Mods** | none |
+| **Engine patches** | none, and none needed so far |
+
+Built with [NESRecomp](https://github.com/mstan/nesrecomp) by Matthew Stanley.
+Framework questions belong upstream; game-specific issues belong here.
+**This port is in active development; expect rough edges.**
+
+> **Fan project.** Unaffiliated with and not endorsed by any rights holder — see
+> [Legal and project notices](#legal-and-project-notices). No game content is
+> included; you supply your own legally obtained ROM. Built with substantial AI
+> assistance — see the [AI disclosure](#ai-disclosure).
+
+---
+
+# Playing
+
+## Quick start
+
+```bash
+# 1. Drop your legally obtained ROM here:
+#      roms/Crystalis (USA, Europe).nes
+#      CRC-32 BBE393DB (payload after the 16-byte header)
+#      SHA-1  b96979921e09a1037a3de17d86f88a119d1a495a
+
+# 2. One-time setup: submodules, engine, the launcher, MesenCE, first build
+./setup.sh
+
+# 3. Build and play
+./build_and_run.sh
+```
+
+The window opens on the launcher — a settings dashboard from
+[recomp-ui](https://github.com/RetroPortingToolKit/recomp-ui) where you set
+display, audio and per-player bindings before the game starts. Press **Play**, or
+**Escape** to skip straight in. Once the game is running, **Escape** opens the
+in-game menu (display, audio, save states, quit).
+
+`setup.sh` needs a C++ compiler, CMake, `make`, SDL2 development headers and
+`xvfb-run`. It prints exactly what is missing and stops rather than failing later.
+
+**The first build takes about 35 minutes**, nearly all of it compiling the
+launcher's UI. That is not a hang.
+
+<details>
+<summary><b>Just here to play, or curious how it works? Pick your route.</b></summary>
+
+- **Just playing** — you are done. `./build_and_run.sh`.
+- **Building on it** — [Repository layout](#repository-layout) ·
+  [headless and scripted runs](#headless-and-scripted-runs) ·
+  [verification](#verification) · **[AGENTS.md](AGENTS.md)**, which is the
+  operating manual for coding agents on this repo.
+- **Curious how a recomp works** — [This is a recompiler, not an emulator](#this-is-a-recompiler-not-an-emulator).
+- **Ambitious** — [`docs/plan.md`](docs/plan.md), which says plainly what is not
+  done yet and why.
+
+</details>
+
+## Controls
+
+| NES button | Keyboard | Gamepad 1 |
+|---|---|---|
+| A | Z | a |
+| B | X | x |
+| Select | `\` | back |
+| Start | Return | start |
+| Up / Down / Left / Right | Arrow keys | d-pad |
+
+| Key | |
+|---|---|
+| **Escape** | launcher before boot · in-game menu during play |
+| **Tab** | fast-forward |
+| **F8 / F9** | save state · load state |
+| **F11 / F12** | fullscreen · screenshot |
+
+All rebindable in the launcher and persisted to `build-cycle/config.ini` beside the
+executable — delete that file to restore defaults. Player 1 defaults to the
+keyboard and player 2 to the controller.
+
+To build the window without the launcher and in-game menu at all:
+
+```bash
+NESRECOMP_RECOMP_UI=OFF ./build_and_run.sh
+```
+
+## What is and is not finished
+
+**Works:** boot, the full intro sequence, and the title screen with a readable
+`START / CONTINUE` menu, all rendered by the recompiled build against cycle
+accurate hardware timing.
+
+**Not done, in order of how much it matters:**
+
+- **No verification against a reference emulator.** Every claim above is a
+  statement about *this* build running, not about it being *correct*. Co-simulation
+  against MesenCE is the gate and it has not been run —
+  [`docs/plan.md` 1](docs/plan.md) sets out the specific risk (Crystalis rolls its
+  dungeons from an RNG in RAM, which is the classic way a co-simulation run goes
+  sideways) and the order to resolve it in.
+- **Input is untested.** Whether the title menu accepts a button press has not
+  been checked.
+- **5.9% of cycles run recompiled code.** The other 94.1% runs on the engine's
+  cycle interpreter, which is *bit-exact* — this is a speed and future-mod-work
+  issue, not a correctness one — but it is the largest known gap and it is
+  why a mod cannot be written yet. [`docs/plan.md` 2](docs/plan.md).
+
+---
+
+# How it works
+
+## This is a recompiler, not an emulator
+
+The ROM's machine code becomes C at build time. Two consequences shape everything
+else in this repo:
+
+**The picture is the machine's, not a reconstruction.** The verification that
+matters is state comparison against an accurate emulator, byte for byte, per
+video frame — not screenshots that happen to look similar. Pixel comparison
+across renderers never matches exactly, because palette emulation differs, so it
+is for eyeballing only and state bytes decide.
+
+**The game's own behaviour is available to be read.** RAM the guest wrote is the
+guest's, and any future mod would be built by hooking the game at its own
+decisions rather than by watching pixels go by.
+
+The cost is that recompilation is one-way. The toolchain goes ROM → C and there is
+no C → ROM path. Which is also why this repository contains **no ROM and no assets
+extracted from one** — addresses, sizes and hashes are facts about a cartridge and
+are fine; bulk game bytes are not.
+
+## Repository layout
+
+| Path | |
+|---|---|
+| [`src/game.toml`](src/game.toml) | Recompiler config. Currently a window title, and a comment recording why every other key is absent |
+| `CMakeLists.txt` | The game project. Wraps the engine's own project file and adds what that file cannot express, which is why the submodule stays pristine |
+| `external/nesrecomp/` | Pinned engine submodule — **pristine and unmodified** |
+| `external/recomp-ui/` | Pinned launcher and in-game menu |
+| `external/mesence/` | MesenCE, the reference emulator. Fetched at setup, gitignored |
+| `roms/` | Your ROM goes here (gitignored) |
+| `docs/` | [`research.md`](docs/research.md) (the measurements), [`plan.md`](docs/plan.md) (what is open) |
+| `tools/` | Measurement harnesses — nearly empty; see [`docs/plan.md`](docs/plan.md) |
+| `tas/vectors/` | Recorded input vectors |
+| `build-cycle/` | The build. Gitignored; holds the per-instruction generated C and `nes_game` |
+
+### Project tree
+
+```
+Crystalis Recomp/
+├── roms/                          # your ROM goes here (gitignored)
+├── src/
+│   └── game.toml                  # recompiler config (title only, for now)
+├── external/
+│   ├── nesrecomp/                 # engine (pinned submodule, pristine)
+│   ├── recomp-ui/                 # launcher + in-game menu (pinned submodule)
+│   └── mesence/                   # MesenCE oracle (gitignored, fetched at setup)
+├── tools/                         # harnesses — see docs/plan.md for what to port
+├── tas/vectors/                   # recorded input vectors
+├── build-cycle/                   # the build (gitignored)
+├── patches/                       # engine patches — none, deliberately
+├── docs/                          # research.md, plan.md
+├── setup.sh · build_and_run.sh · CMakeLists.txt
+├── AGENTS.md                      # operating manual for coding agents
+└── README.md
+```
+
+## Headless and scripted runs
+
+```bash
+./build-cycle/nes_game "roms/Crystalis (USA, Europe).nes" [flags]
+```
+
+| Flag | |
+|---|---|
+| `--frames N` `--input FILE` `--screenshot PATH` | imply headless |
+| `--ram-init zeros` | **pass this on every comparison run.** Pattern RAM otherwise, and two runs are not comparable |
+| `--shot-every N --screenshot PATH` | the machine's native 256×240 frame |
+| `--present-out PATH --present-every N` | writes what the **window** would show — the only path that can ever exercise a presentation mod |
+| `--frame-log-at mesen --frame-log FILE` | per-frame state snapshots (RAM, CIRAM, palette, OAM, picture indices) for co-simulation |
+| `--mem-frame N --mem-out FILE` | memory dump at a frame |
+| `--miss-log FILE` | lists ROM addresses that ran on the interpreter, as `4k:<bank>:<addr> <count>` — the input to `src/cycle_seeds.txt` |
+| `--save-file FILE` | headless battery-save persistence. A bare headless run saves nothing |
+| `--align 0-3` | snapshot alignment |
+
+A worked smoke run — 3000 frames, a screenshot every 500, and the interpreter
+miss log that becomes the seed file:
+
+```bash
+./build-cycle/nes_game "roms/Crystalis (USA, Europe).nes" \
+  --frames 3000 --ram-init zeros --miss-log tmp/coverage/miss.txt \
+  --shot-every 500 --screenshot tmp/coverage/shot_%05d.png
+```
+
+Its output ends with:
+
+```
+ppu: implementation=LLE (build-fixed)
+mode=native frames=3000 cycles=89339117 native_cycles=5307051 (5.9%)
+  interpreted: ROM 84023721 (94.1%, add to cycle_seed_file)  RAM 8338 (0.0%)
+```
+
+`cycles / 3000 = 29,779.7` against an NTSC model value of `341 × 262 / 3 =
+29,780.5`. **If that number is not close to 29,780, the build is not timing
+right** — it is the single cheapest thing to check on any run.
+
+Two gotchas that cost time here:
+
+- **`--screenshot` writes the literal path *and* an indexed variant** when the
+  path contains no `%` directive. `--screenshot tmp/x/shot.png` produces
+  `shot.png` **and** `shot.png_02500.png`. Use an explicit `%05d` pattern and
+  expect the stray literal file alongside it.
+- **`--present-every N` is a present interval, not a screenshot density knob.** It
+  decides how often the frame is presented at all, and the compositor only runs
+  when something presents. Every "drawn"/"composed" figure is a stride-1 figure; a
+  figure taken at another stride is not a regression, it is meaningless.
+
+---
+
+# Notes from the trenches
+
+*Recorded because each of these has already cost time in this project, which
+means the next person will otherwise pay it again.*
+
+- **Pass `-DSDL2_DIR` on a windowed Linux build.** The engine vendors an SDL2 that
+  ships Windows libraries only — `lib/x64/SDL2.lib`, no `.so` — and its config file
+  claims `SDL2_FOUND TRUE` unconditionally. Because the engine prepends it to
+  `CMAKE_PREFIX_PATH`, the default search finds the Windows import lib and the
+  link fails. `build_and_run.sh` and `setup.sh` both pass it; that is
+  load-bearing, not tidiness.
+- **Pass `-DNESRECOMP_RECOMP_UI` explicitly.** The engine's auto-detect only looks
+  in `${CMAKE_SOURCE_DIR}/recomp-ui`. Ours is at `external/recomp-ui`. Miss it and
+  the build **succeeds** — you just get a window with no launcher and no in-game
+  menu.
+- **Native share is not a gate.** 5.9% reads like a failure and is not one. The
+  interpreter is bit-exact. The number matters for speed, and for exactly one
+  structural reason: a `[[mod_function_hook]]` site only exists in recompiled
+  code, so a hook at an address discovery never reached compiles, binds, reports
+  a callback count, and never fires — looking completely healthy the whole time.
+- **A build that falls back to default config is the worst failure mode here.**
+  A malformed `game.toml` is parsed, ignored, and the build still succeeds. Check
+  the coverage line on every regen for resolved entries and no "could not load
+  game config".
+- **Header bits are not read the way they look.** `flags6 = 0x42` appears to
+  encode vertical mirroring if you read `0x42 & 3`, because bit 1 is the *battery*
+  bit. Nametable arrangement is bit 0 alone, and it is 0 — horizontal, which the
+  ROM confirms on its own at `$B2D3`. See [`docs/research.md` §1](docs/research.md).
+- **Prove the harness can see the effect first.** A negative result from a tool
+  that has never been tested against a known positive is not a negative result.
+  Before trusting any comparison this project builds, make it fail on purpose.
+
+---
+
+# ROM, references and notices
+
+## ROM specifications
+
+| Property | Value |
+|---|---|
+| Path | `roms/Crystalis (USA, Europe).nes` |
+| Format | iNES 2.0 |
+| Mapper | **4 (MMC3)** |
+| PRG ROM | 256 KB (16 × 16 KB) |
+| CHR ROM | 128 KB (16 × 8 KB) |
+| Mirroring | Horizontal |
+| Battery | Yes — 8 KB NVRAM at `$6000-$7FFF` |
+| TV system | NTSC |
+| Payload CRC-32 | `BBE393DB` |
+| Payload SHA-1 | `b96979921e09a1037a3de17d86f88a119d1a495a` |
+| File size | 393,232 bytes (16-byte header + 393,216 data) |
+
+## Developer docs
+
+| | |
+|---|---|
+| [`AGENTS.md`](AGENTS.md) | The operating manual for coding agents: rules, invariants, known traps, verification discipline |
+| [`docs/research.md`](docs/research.md) | Measurements, with the command that produced each |
+| [`docs/plan.md`](docs/plan.md) | What is open, in priority order, with what would close it |
+| [`patches/active-patches.md`](patches/active-patches.md) | Engine patches — empty, and that is a deliberate state |
+
+## References
+
+- **NESRecomp** — <https://github.com/mstan/nesrecomp>. The engine.
+  `runner/cyc/PROJECTS.md` is the integration contract.
+- **recomp-ui** — <https://github.com/RetroPortingToolKit/recomp-ui>. The launcher.
+- **MesenCE** — <https://github.com/nesdev-org/MesenCE>. The reference emulator.
+- **RetroPortingToolKit docs** — <https://github.com/RetroPortingToolKit/RetroPortingToolkit.com/tree/main/data/docs>.
+  House invariants, verification rituals and failure modes; reproduced in `AGENTS.md`.
+- **NESdev Wiki** — <https://www.nesdev.org/wiki/>. Hardware behaviour.
+
+## Legal and project notices
+
+### Not affiliated with the rights holders
+
+Crystalis was developed by **Compile** (now Compile Heart) and originally
+published by **SNK** in 1989; the North American release was published by SNK of
+America. The ROM this project targets is the one included in **SNK's 40th
+Anniversary Collection**, a re-release of that original carrying no modifications
+of its own.
+
+This project is not affiliated with, endorsed by, sponsored by, or approved by
+Compile, Compile Heart, SNK, Nintendo, or any other company holding rights in the
+game, nor by any of their parents, subsidiaries, affiliates, successors or
+assignees. It is an independent non-commercial fan project. *Crystalis* and all
+related material are the property of their respective rights holders. Trade,
+brand and product names are used only to identify the hardware and software
+recompiled here and to credit the tools it builds on, and remain the property of
+their respective owners. *Crystalis* is a trademark of its respective owner.
+
+This repository contains no Crystalis ROM and no assets extracted from one; you
+must supply your own legally obtained copy.
+
+### AI disclosure
+
+This project was developed with the assistance of AI coding agents, which were
+used for the project scaffolding, the build and setup scripts, the configuration,
+and substantial parts of the documentation. The human maintainer directs the work,
+reviews the output, decides what ships, and is responsible for the contents of
+this repository.
+
+The upstream projects this builds on — NESRecomp, recomp-ui, MesenCE and the
+RetroPortingToolKit documentation — are not covered by this statement. Each
+carries its own authorship, its own licensing and its own account of how it was
+built, published by its own authors; the attribution is recorded in
+[`NOTICE.md`](NOTICE.md).
+
+### No game content
+
+No ROM, no extracted assets. The licence in this repository covers the source
+code here and grants no rights to the game itself. What a build produces is a
+statically recompiled build of the original 6502 code, which is inherent to
+static recompilation. **No prebuilt binary is distributed here** — the generated
+C, the built executable and the build directory are all gitignored.
+
+## License
+
+[PolyForm Noncommercial 1.0.0](LICENSE.md), with attribution in
+[`NOTICE.md`](NOTICE.md). The submodules carry their own licences.
