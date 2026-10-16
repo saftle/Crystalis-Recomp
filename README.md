@@ -117,9 +117,12 @@ accurate hardware timing.
 - **Input is untested.** Whether the title menu accepts a button press has not
   been checked.
 - **5.9% of cycles run recompiled code.** The other 94.1% runs on the engine's
-  cycle interpreter, which is *bit-exact* — this is a speed and future-mod-work
-  issue, not a correctness one — but it is the largest known gap and it is
-  why a mod cannot be written yet. [`docs/plan.md` 2](docs/plan.md).
+  cycle interpreter, which is *bit-exact* — this is a speed issue, not a
+  correctness one — but it is the largest known gap.
+  [`docs/plan.md` 2](docs/plan.md).
+- **No display mods.** None ship for this cart. What is and is not possible is in
+  [`docs/research.md` §4](docs/research.md); what is still open is in
+  [`docs/plan.md`](docs/plan.md).
 
 ---
 
@@ -156,7 +159,10 @@ are fine; bulk game bytes are not.
 | `external/mesence/` | MesenCE, the reference emulator. Fetched at setup, gitignored |
 | `roms/` | Your ROM goes here (gitignored) |
 | `docs/` | [`research.md`](docs/research.md) (the measurements), [`plan.md`](docs/plan.md) (what is open) |
-| `tools/` | Measurement harnesses — nearly empty; see [`docs/plan.md`](docs/plan.md) |
+| [`src/crys_host_extras.c`](src/crys_host_extras.c) | **The only game-specific C in the tree** — the playthrough recorder and a scroll diagnostic |
+| [`mods/packages/`](mods/packages/) | Empty. No mod ships for this cart |
+| [`tools/play_record.sh`](tools/play_record.sh) | Plays the game in a window and records the session as a replayable vector |
+| `tools/` | `play_record.sh`, and the harnesses still to come — see [`docs/plan.md`](docs/plan.md) |
 | `tas/vectors/` | Recorded input vectors |
 | `build-cycle/` | The build. Gitignored; holds the per-instruction generated C and `nes_game` |
 
@@ -166,12 +172,15 @@ are fine; bulk game bytes are not.
 Crystalis Recomp/
 ├── roms/                          # your ROM goes here (gitignored)
 ├── src/
-│   └── game.toml                  # recompiler config (title only, for now)
+│   ├── game.toml                  # recompiler config (title only, for now)
+│   └── crys_host_extras.c         # playthrough recorder + scroll diagnostic
 ├── external/
 │   ├── nesrecomp/                 # engine (pinned submodule, pristine)
 │   ├── recomp-ui/                 # launcher + in-game menu (pinned submodule)
 │   └── mesence/                   # MesenCE oracle (gitignored, fetched at setup)
-├── tools/                         # harnesses — see docs/plan.md for what to port
+├── mods/packages/                  # empty — no mod ships yet
+├── tools/
+│   └── play_record.sh             # play in a window, record the session
 ├── tas/vectors/                   # recorded input vectors
 ├── build-cycle/                   # the build (gitignored)
 ├── patches/                       # engine patches — none, deliberately
@@ -196,6 +205,7 @@ Crystalis Recomp/
 | `--frame-log-at mesen --frame-log FILE` | per-frame state snapshots (RAM, CIRAM, palette, OAM, picture indices) for co-simulation |
 | `--mem-frame N --mem-out FILE` | memory dump at a frame |
 | `--miss-log FILE` | lists ROM addresses that ran on the interpreter, as `4k:<bank>:<addr> <count>` — the input to `src/cycle_seeds.txt` |
+| `--record-input FILE` | records the played session to FILE as a replayable `--input` vector |
 | `--save-file FILE` | headless battery-save persistence. A bare headless run saves nothing |
 | `--align 0-3` | snapshot alignment |
 

@@ -1,12 +1,25 @@
 # Mod packages
 
-**Intentionally empty.** No mods exist for this project yet.
+**Empty, and deliberately — not for want of trying.** Two display mods were built,
+measured and removed; `docs/research.md` §4 has the record. The short version:
+this cartridge's horizontal world is **256 columns** (`$2000` and `$2400` are the
+same page), so a margin has nothing real to show, and the PPU always generates
+exactly 256×240 so there is no overscan to reveal either.
 
-A package here would be a `manifest.toml` declaring a feature whose
-implementation does not exist — which is a claim in a file, and not a true one.
-The first package gets written at the same time as the code it points at.
+The directory and the build's preload copy stay, so the first real package needs
+no restructuring.
 
-## What goes here when the time comes
+A package is a **declaration**, not code. A `.nesmod` archive may not carry
+native code, so it names features whose implementation is statically linked into
+`nes_game` and selected by a stable id. Two consequences:
+
+- A package **cannot carry a different licence from the code it points at**. It is
+  the same work, described differently — see [`NOTICE.md`](../NOTICE.md).
+- The manifest parser is **line-based** (`key = value`, `[[section]]` tables,
+  `#` comments) and **single-line values only**. See the engine's
+  `docs/MOD_PACKAGES.md` for the full schema.
+
+## What goes in a new one
 
 ```
 mods/packages/<package-id>/<version>/manifest.toml
@@ -40,6 +53,9 @@ stable id. Two consequences worth knowing before writing the first one:
 - **Hook sites are not plugins.** The `[[mod_function_hook]]` sites that a mod
   needs are declared in `src/game.toml` and bind by **address**; the manifest's
   `[[plugin]]` names the activation plugin only.
+- **`copy_directory` only ADDS.** A package deleted from `mods/` still lingers in
+  an existing build tree until you remove `build-cycle/mods/packages/<id>/` by
+  hand.
 
 `mods/state.toml` is **runtime** state written beside the executable, not a
 source file. It is shared mutable state: **never run two `nes_game` processes

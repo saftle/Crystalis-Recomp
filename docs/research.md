@@ -20,10 +20,16 @@ handle cited from `AGENTS.md`, `README.md` and `plan.md`.
    defect* — the interpreter is bit-exact, so correctness is unaffected — but it
    is the single biggest known gap, and it is a hard prerequisite for any future
    mod hook (§3.1).
-3. **Timing is right.** ~29780 cycles/frame against an NTSC model value of
+3. **No display mod is possible on this cartridge, and that is measured.** The
+   horizontal world is 256 columns — `$2000` and `$2400` are the same page — so
+   neither overscan nor widescreen has anything real to show (§4).
+4. **Timing is right.** ~29780 cycles/frame against an NTSC model value of
    29780.5 (§2).
-4. **Horizontal mirroring, not vertical** — confirmed in the ROM's own single
-   `STA $A000`, not just the header bit (§1).
+5. **Horizontal mirroring, not vertical** — confirmed in the ROM's own single
+   `STA $A000`, the header bit, and the engine's mirroring-aware nametable
+   accessor all agreeing (§1, §4.3).
+6. **Input has to be played, not scheduled.** The title screen's attract timer
+   swallows anything pressed outside a ~250-frame window (§4).
 
 ---
 
@@ -202,7 +208,105 @@ optimisation.
 
 ---
 
-## 4. Not Yet Measured
+## 4. Display Mods: Two Attempts, Both Dead Ends — and Why
+
+**Nothing ships here.** Two features were built, measured, and removed. The
+results are recorded because the reasoning went wrong three times and should not
+have to go wrong a fourth.
+
+### 4.1 "Overscan removal" — wrong concept, twice over
+
+- **There is nothing to reveal.** The NES PPU *always* generates exactly 256×240.
+  Nothing is hidden by the console. What sits either side of a scanline is
+  blanking padding in the **backdrop colour**, not game content — so anything
+  drawn out there is fabricated. (NESdev wiki, Overscan: *"The NES PPU always
+  generates a 256x240 pixel picture"*; *"The PPU puts signal in 256 of these and
+  a border at the left and right sides. The color of this border is the same as
+  the backdrop color."*)
+- **The direction is backwards.** Emulators implement overscan as a **crop**,
+  because a television shows only about 256×224 of the 240 lines. Mesen's
+  setting zooms **in**; setting it back to 0 — showing the whole picture — is the
+  no-overscan state. **This host already does that by default.**
+- The mod built here widened the canvas to (256+2n)×(240+2n) and reconstructed
+  the ring from the nametable. On the title screen it looked plausible and was
+  entirely made up.
+
+### 4.2 "Widescreen" — the reconstruction worked, the premise did not
+
+The compositor resolved canvas pixels from the frame's own state — line scroll →
+nametable tile → attribute → palette → pattern bytes, through `cyc_render_*` —
+and **agreed with the machine's background capture on 396 of 400 frames**, so the
+background reconstruction is correct for this ROM and the seam gate works.
+
+The output was still wrong: it **tiled the title logo three times**. The margins
+computed their nametable page as `(world_column >> 8) & 1`, and on this cartridge
+**`$2400` is an alias of `$2000`**, so each margin was handed a copy of the
+visible edge.
+
+### 4.3 The measurement that settles it
+
+Run with `CRYS_TRACE=1`, sampling **every frame** (not just presented ones, which
+is how a first attempt read `x 0..0` and got the wrong answer):
+
+```
+crys: 2500 frames, scroll x 0..496  y 0..479
+      6 frames scrolled past column 255, first at frame 2468
+crys: horizontal nametable pages $2000 vs $2400 differ in 0 of 1024 bytes   <- ALIASED
+```
+
+- **`y 0..479`** — two nametables stacked vertically. That is what horizontal
+  mirroring looks like, and it agrees with the ROM's own single `STA $A000`
+  (bit 0 set) at `$B2D3` (§1).
+- **`$2000` and `$2400` differ in 0 of 1024 bytes** — read through the engine's
+  *mirroring-aware* accessors, not from CIRAM offsets. They are the same page.
+  **The horizontal world is 256 columns.**
+- The game *does* set `scroll_x` above 255, on **6 frames out of 2500** — and
+  those frames show the aliased page, so they reveal nothing.
+
+**Conclusion: the visible 256×240 is already the complete horizontal world.
+Neither overscan nor widescreen can show this game more than it already shows.**
+
+### 4.4 The mistake worth remembering
+
+The first attempt concluded "512-pixel-wide world" by comparing two nametable
+pages in CIRAM and finding 432 of 960 tile bytes different. **That measured the
+wrong pair.** With horizontal mirroring the two *physical* pages are `$2000` and
+`$2800` — the pair of **vertical** nametables. Whether they differ says nothing
+about horizontal extent, and building on it produced the tiling above.
+
+**Read the mirroring-aware accessor, or read the game's scroll. Never infer a
+cartridge's world extent from which nametable pages happen to differ.**
+
+The sibling project's compositor has the guard this lacked, and it is the whole
+lesson:
+
+```c
+/* Is this world column one the game can ever display? */
+static int sdb_ws_in_bounds(int wx) { return wx >= SDB_WS_LO && wx < SDB_WS_HI; }
+```
+
+*the world's bounds are **the game's**, and anything outside them is backdrop.*
+Without that, a widescreen feature on a 256-wide world is necessarily a mirror.
+
+### 4.5 If widescreen is wanted anyway — the SMB route
+
+The owner's read is the right one: **a panning-camera area may still have more
+world than the nametable holds.** The sibling project states the distinction
+plainly — SMB *"re-runs the game's own area parser in isolation and caches the
+world, because SMB's world does not fit in its nametables"*, whereas its own
+game's world *did* fit and the margins could be read straight out of it.
+
+For Crystalis the resident world is 256×480, so a map wider than one screen
+almost certainly is **not** fully resident — the game writes tiles in as the
+camera moves. That would make wider margins possible, but **not from guest
+state**: the content is not in the nametable yet. It means finding the game's
+compressed map format in the ROM and reconstructing the world from it, which is
+a research project rather than a compositor, and it is `docs/plan.md` item 7.
+
+---
+
+
+## 5. Not Yet Measured
 
 Written down so the gaps are visible rather than assumed away.
 
@@ -219,7 +323,7 @@ Written down so the gaps are visible rather than assumed away.
 
 ---
 
-## 5. Tooling and Infrastructure Notes
+## 6. Tooling and Infrastructure Notes
 
 Engine and harness facts that cost time to find and are not obvious from the
 engine's own README.
@@ -250,7 +354,7 @@ engine's own README.
 
 ---
 
-## 6. Open Questions About This Cart
+## 7. Open Questions About This Cart
 
 Things that are known to be worth knowing and are deliberately not answered yet,
 each because answering it needs a measurement rather than a guess.
@@ -274,7 +378,7 @@ each because answering it needs a measurement rather than a guess.
 
 ---
 
-## 7. Prior Art Consulted
+## 8. Prior Art Consulted
 
 - **Super Dodgeball Recomp** (sibling project) — the structural template for
   this repository: the cycle-backend build, the co-simulation gate shape, the

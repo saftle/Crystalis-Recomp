@@ -21,7 +21,9 @@ NESRecomp recompiles NES 6502 → native C via a two-part system:
 - **Recompiler** (`external/nesrecomp/recompiler/`): Per-instruction codegen (`cyc_codegen.c`) — one labeled C block per ROM instruction with every CPU cycle's bus activity spelled out, entered per (PRG bank, CPU address).
 - **Cycle backend** (`external/nesrecomp/runner/cyc/`): Cycle-accurate console model (6502, PPU, APU, DMAs, mappers in `hw_*.c`) + host (`cyc_host.c`: input schedules, screenshots, frame-logs, TCP). Built per game into `build-cycle/nes_game`.
 - **`src/game.toml`**: Recompiler config. Currently carries **one thing** — the display `name`. No discovery tuning, no hook sites, no seeds. The stock ROM needs none, and that is measured, not assumed.
-- **`CMakeLists.txt`** (repo root): the game project — it wraps the submodule's `runner/cyc/project.cmake` and adds `CXX`, because that file cannot express it. This is why the submodule is not edited.
+- **`src/crys_host_extras.c`**: the only game-specific C in the tree. Holds the **`--record-input` playthrough recorder** and the `CRYS_TRACE` scroll diagnostic. Nothing else, and nothing that writes guest state.
+- **`tools/play_record.sh`**: plays the game in a window and records what the guest actually read, as a vector replayable with `--input`.
+- **`CMakeLists.txt`** (repo root): the game project — it wraps the submodule's `runner/cyc/project.cmake` and adds `CXX` + `MODS` + `GAME_ID` + `HOST_EXTRAS`, because that file cannot express them. This is why the submodule is not edited.
 - **`external/nesrecomp/`**: pinned engine submodule, **currently pristine**. No patches. See `patches/active-patches.md`.
 - **`external/recomp-ui/`**: pinned launcher (pre-boot settings dashboard) + in-game menu, compiled into the windowed `nes_game`.
 - **`external/mesence/`**: MesenCE, the verification oracle. Fetched at setup, gitignored, never committed.
@@ -39,7 +41,7 @@ Build: `./build_and_run.sh` (windowed) or pass host flags (`--frames`, `--input`
 | Cycles/frame | ~29,779.7 against an NTSC model value of 29,780.5 |
 | Native coverage | **5.9%** — 94.1% runs on the cycle interpreter (bit-exact; see the rule below) |
 | Interpreter entry points | 1,811 over a 3000-frame boot |
-| `HOST_EXTRAS` / mods | **None** |
+| Mods | **None** — and research says none are possible (§ "Display mods") |
 | Engine patches | **None** |
 | Verified against an oracle | **No.** This is the biggest gap and it is `docs/plan.md` item 1 |
 
@@ -290,6 +292,68 @@ reproduction depends on a played session, record it (`--record-input`) and analy
 the capture where it was made. Re-derive rather than citing the sibling project's
 finding as fact about this ROM.
 
+## Display mods
+
+**None ship, and nothing can be built from this cartridge's nametable.** The
+horizontal world is 256 columns and `$2400` aliases `$2000`, so a margin has no
+real content to draw, and the PPU always generates exactly 256×240 so there is no
+overscan to reveal. `docs/research.md` §4 is the record; `docs/plan.md` 6 is the
+one open route.
+
+### Measure a cartridge's world extent this way, and no other
+
+```bash
+CRYS_TRACE=1 ./build-cycle/nes_game "roms/Crystalis (USA, Europe).nes" \
+  --frames 2500 --ram-init zeros
+```
+
+```
+crys: 2500 frames, scroll x 0..496  y 0..479
+      6 frames scrolled past column 255, first at frame 2468
+crys: horizontal nametable pages $2000 vs $2400 differ in 0 of 1024 bytes   <- ALIASED
+```
+
+1. **Never infer a world extent from which nametable pages differ.** On a
+   horizontally mirrored cart the two *physical* pages are `$2000` and `$2800` —
+   the pair of **vertical** nametables. Whether they differ says nothing about
+   horizontal extent. Read the engine's **mirroring-aware accessor**
+   (`cyc_render_nametable`), or the game's scroll.
+2. **Sample every frame, not just presented ones.** A compositor only runs on a
+   presented frame, so a measurement taken inside one silently misses most of the
+   game. `crys_frame_end` samples unconditionally for exactly this reason.
+3. **The world's bounds are the game's, not ours.** Anything outside them is
+   backdrop — never a wrap, and never a reconstruction. The sibling's guard is
+   the shape to copy:
+
+   ```c
+   /* Is this world column one the game can ever display? */
+   static int sdb_ws_in_bounds(int wx) { return wx >= SDB_WS_LO && wx < SDB_WS_HI; }
+   ```
+
+4. **A mod only earns its place once item 0 exists.** Before the oracle
+   comparison, a display feature is being tuned against a build nobody has
+   checked.
+
+## Recording a played session
+
+**The title screen is on an attract timer.** It is on screen roughly frames
+2250–2505 of an idle boot and input outside that window is ignored, not queued.
+Three hand-written vectors tried to reach gameplay and all missed; two were
+misread as "the game ignores input". `tools/play_record.sh <name>` plays the
+game in a window and records what the guest actually read via `--record-input`
+(built on the `CycHostExtras::input` callback), so the game decides when input
+lands.
+
+- **Close the window normally, never `SIGKILL`.** The `# N frames, M input steps`
+  trailer is written from the destructor; without it the replay covers the wrong
+  number of frames and reads as "the artifact did not reproduce".
+- **One `nes_game` per mods directory.** `build-cycle/mods/state.toml` is shared
+  mutable state — `play_record.sh` copies the catalog per run for this reason.
+- **A windowed run and a headless replay of the same vector are not guaranteed
+  to be the same run.** Measured on the sibling project, not here; do not assume
+  either way. Analyse a capture where it was made: `trace.log` is the ground
+  truth and needs no replay.
+
 ## NESRecomp Submodule Status
 
 **Tracks pristine `origin/master` (`mstan/nesrecomp`, pinned at `2b4fcdb`).** The
@@ -491,8 +555,11 @@ the third-and-a-halfth of that list.
 
 | Path | Purpose |
 |------|---------|
-| `CMakeLists.txt` | Game project (root). Wraps the submodule's `runner/cyc/project.cmake`, adds `CXX`, and will carry `HOST_EXTRAS` + `MODS` + `GAME_ID` when mods exist |
+| `CMakeLists.txt` | Game project (root). Wraps the submodule's `runner/cyc/project.cmake` and adds `CXX` + `MODS` + `GAME_ID` + `HOST_EXTRAS`, which that file cannot express |
 | `src/game.toml` | Recompiler config. Currently the display `name` only, with a comment recording why every other key is absent |
+| `src/crys_host_extras.c` | **The only game-specific C in the tree.** The `--record-input` recorder and the scroll diagnostic |
+| `mods/packages/` | Empty. The directory and the build's preload copy are kept so the first real package needs no restructuring |
+| `tools/play_record.sh` | Play in a window, record the session as a replayable vector |
 | `roms/Crystalis (USA, Europe).nes` | The ROM (gitignored). Payload CRC32 `bbe393db`, SHA-1 `b96979921e09a1037a3de17d86f88a119d1a495a` |
 | `docs/research.md` | Measurements, each with the command that produced it |
 | `docs/plan.md` | The open-items list, in priority order |
@@ -501,8 +568,8 @@ the third-and-a-halfth of that list.
 | `external/recomp-ui/` | Pinned launcher + in-game menu — never edit in place, never commit in it |
 | `external/mesence/` | MesenCE oracle (gitignored, fetched at setup) |
 | `external/nes-test-roms/` | blargg suite (gitignored, via `setup.sh` or `tools/blargg/run_blargg.py --fetch`) |
-| `tools/` | Harnesses — nearly empty. `dis65.py`, `compare_frames.py`, `tas/`, `frame_gen/` are the ones to port first (`docs/plan.md`) |
-| `tas/vectors/` | Recorded input vectors |
+| `tools/` | Harnesses. `play_record.sh` only so far; `dis65.py`, `compare_frames.py`, `tas/`, `frame_gen/` are next (`docs/plan.md`) |
+| `tas/vectors/` | Recorded input vectors (`crys_start.input` is a DIAGNOSTIC probe that does not reach gameplay) |
 | `build-cycle/` | Cycle backend build (gitignored) |
 | `build-cycle/config.ini` | Launcher settings and bindings; delete to restore defaults |
 | `pyproject.toml` | Python config, plus `[tool.blargg]` defaults for the harness |

@@ -1,19 +1,59 @@
 # tools
 
-**Mostly empty by choice.** Harnesses get ported when something needs them, not
-in bulk — porting a tool nobody runs produces untested code that looks tested.
+**Small by choice.** Harnesses get ported when something needs them, not in bulk
+— porting a tool nobody runs produces untested code that looks tested.
 
 `docs/plan.md` is the authority on what is needed and in what order. The short
 version:
 
 | Priority | Tool | Why |
 |---|---|---|
+| **Done** | `play_record.sh` | Play in a window, record the session as a replayable `--input` vector |
 | First | `tools/tas/` | Co-simulation against MesenCE. The accuracy gate. Game-agnostic apart from a ROM path and a hash — port `run_tas.py`, `diff_tas.py`, `mesen_tas.lua` and the converters |
 | First | `tools/frame_gen/run_frames.sh` | MesenCE reference frames. Its sandbox recipe encodes three traps (see below) |
 | First | `tools/dis65.py` | Dependency-free 6502 disassembler. Needed the moment an address has to be confirmed rather than assumed |
 | Later | `tools/compare_frames.py` | Palette-index frame comparison. Informational only |
 | Later | `tools/blargg/` | Engine gate on a submodule bump. **Ask before running it** |
 | Last | anything game-specific | Nothing is known about this cart's quirks yet. Derive them from the ROM, not from the sibling project's findings |
+
+## play_record.sh
+
+Because sometimes the gate you need is a human holding a controller. Hand-written
+vectors fail here for reasons nobody can read off the code — **Crystalis's title
+screen sits on an attract timer** and ignores input pressed outside a ~250-frame
+window, and three hand-written attempts to reach gameplay all missed it.
+
+**`CRYS_TRACE=1` also prints the game's scroll range**, which runs with no mod
+enabled and is the measurement that decides whether any "show more of this game"
+feature can mean anything here (`docs/research.md` §4.3).
+
+```bash
+tools/play_record.sh playthrough 3000
+```
+
+Plays in a window and leaves a replayable vector, a `CRYS_TRACE=1` log and a
+screenshot per frame in `tmp/playthrough/`. Close the window when you have what
+you came for — the vector records the true frame count, but only if you close it
+normally rather than `SIGKILL`ing it.
+
+| | |
+|---|---|
+| `CRYS_SHOT_EVERY` | **present** every N frames, not a screenshot interval |
+| `CRYS_SCALE` · `CRYS_FRAMES` · `CRYS_UNLIMITED` | window scale · frame cap · run until closed |
+| `CRYS_LAUNCHER` · `CRYS_UNCAPPED` | keep the launcher · run as fast as the machine can |
+
+Two traps baked into the script:
+
+- **`WindowScale` is pinned** in a derived `config.ini`, or the screenshots make
+  the game run in slow motion — the readback cost scales with the renderer's
+  pixel count, not the file size, and the pacing loop then drops the run to ~2/3
+  speed with the audio. `Player1Source` is deliberately **not** touched: player 1
+  is the keyboard and player 2 the controller, so a config that loses that
+  records the whole session on port 2.
+- **There is no mod catalog here yet**, so the script runs stock. When a package
+  lands it must copy `build-cycle/mods` per run: `state.toml` is shared mutable
+  state, and two concurrent runs can leave a feature `enabled = false`, making
+  the whole run silently stock. One `nes_game` per mods directory.
 
 ## The MesenCE sandbox, when it arrives
 

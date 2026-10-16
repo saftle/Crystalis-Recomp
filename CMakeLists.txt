@@ -11,12 +11,14 @@
 # activity spelled out, and it runs against a cycle model of the console
 # (6502, PPU, APU, DMAs, MMC3). Nothing is interpreted in the hot path.
 #
-# Differences from the shared project/CMakeLists.txt, as they become needed:
-#   - HOST_EXTRAS src/crys_host_extras.c   game-specific hooks and mods
-#   - MODS GAME_ID crystalis               the launcher's Mods screen
+# Differences from the shared project/CMakeLists.txt:
+#   - project(... C CXX)                      the launcher and mod runtime are C++
+#   - HOST_EXTRAS src/crys_host_extras.c      the playthrough recorder + diagnostics
+#   - MODS GAME_ID crystalis                  the launcher's Mods screen
 #   - a post-build copy of mods/ beside the executable (preloaded packages)
-# None of them exist yet: the stock ROM runs on accurate timing with zero
-# game-specific work, and that is the state worth measuring first.
+# The engine's own project file cannot express HOST_EXTRAS, MODS or GAME_ID and
+# declares only C, so the game project lives here and the submodule stays
+# pristine.
 cmake_minimum_required(VERSION 3.20)
 project(CrystalisRecomp C CXX)
 
@@ -49,4 +51,20 @@ nesrecomp_add_cycle_game(nes_game
     CAPTURE_FILE "${NESRECOMP_CYCLE_CAPTURES}"
     RECOMPILER "${NESRECOMP_HOST_COMPILER}"
     BIOS "${NESRECOMP_FDS_BIOS}"
+    MODS
+    GAME_ID "${NESRECOMP_GAME_ID}"
+    HOST_EXTRAS "${CMAKE_CURRENT_LIST_DIR}/src/crys_host_extras.c"
     ${options})
+
+# The mod catalog lives beside the executable. It is currently empty -- no mod
+# ships for this cart (docs/research.md section 3) -- but the copy stays, so the
+# first package is preloaded on a fresh build with nothing else to do.
+#
+# Note that copy_directory only ADDS: a package deleted from mods/ still lingers
+# in an existing build tree until you remove build-cycle/mods/packages/<id>/ by
+# hand, and a state.toml naming a package this build does not have hard-fails
+# the catalog at boot rather than degrading to stock.
+add_custom_command(TARGET nes_game POST_BUILD
+    COMMAND "${CMAKE_COMMAND}" -E copy_directory
+        "${CMAKE_CURRENT_LIST_DIR}/mods" "$<TARGET_FILE_DIR:nes_game>/mods"
+    COMMENT "Preloading mod packages beside nes_game")

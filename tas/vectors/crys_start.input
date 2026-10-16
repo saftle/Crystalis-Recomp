@@ -1,0 +1,29 @@
+# Crystalis (USA, Europe) — "start a new game" input schedule.
+#
+# Drives the stock game from power-on through the intro and into the opening of
+# a save. DIAGNOSTIC, not a gate: the only measured frame in it is the one the
+# title screen's menu appears at, because everything before it needs no input.
+#
+# Format: one "<frame> <BUTTONS>" line per state change, absolute state
+# ("-" is release). `#` starts a comment.
+#
+# Measured: the title screen with its START / CONTINUE menu is on screen by
+# frame 2500 of an idle boot (docs/research.md section 2). Pressing before that
+# does nothing and is dropped, not queued -- the same trap the sibling project
+# hit, and the reason this file exists rather than a press at frame 0.
+#
+# The presses after the menu are guesses at the flow and have NOT been verified;
+# they are here to get past a couple of confirmations so the overscan mod can be
+# measured on real gameplay content rather than on the flat intro screens.
+
+0 -
+2500 START
+2520 -
+2800 START
+2830 -
+3200 A
+3230 -
+3600 A
+3630 -
+4000 A
+4030 -
