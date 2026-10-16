@@ -90,25 +90,33 @@
    exists in recompiled code, so at 5.9% **no mod could be written against this
    cart at all** (§3.1).
 
-2. **Battery-backed save RAM — the emulator is fine; the game erases part of its
-   own save** (research §7). The cart has 8 KB of NVRAM at `$6000-$7FFF` and
-   Crystalis writes a real save. A cold boot with that file present leaves blocks 0
-   and 1 **byte-for-byte untouched** — the save *is* read and accepted.
+2. ~~**Battery-backed save RAM**~~ — **DONE. Diagnosed completely, and it is the
+   game's own design** (research §7).
 
-   **Block 2 (`$6D00-$6FFF` / `$7D00-$7FFF`) is reformatted by the game on every
-   cold boot**, unconditionally, via `JSR $F1CD` → `JMP $F219` with no validity
-   test at all. That is the ROM's own design and would happen on hardware.
+   The cart has 8 KB of NVRAM at `$6000-$7FFF`. Crystalis writes a real save, the
+   emulator loads it, and blocks 0 and 1 survive a cold boot byte-for-byte. The
+   engine is exonerated: `prg_ram = 0` and `prg_nvram = 8192`, so power-on clears
+   zero bytes, and `save_load` → `cyc_power_on` ordering is what makes it safe.
+   `patches/` stays empty.
 
-   The save format is **not text**: acceptance is "live == shadow over 768 bytes,
-   plus an `'AMI'` signature at the tail", for each of three blocks. The ASCII in
-   the file is a rendered text buffer that happens to live at `$6000`.
+   **Block 2 is the player's position** — map id `$6C` at `$7DF0` and two
+   nibble-swapped coordinate words at `$7DF1`-`$7DF4`. CONTINUE restores it
+   verbatim via `$BD60`. And `$F1CD` → `$F219` overwrites exactly those bytes with
+   a ROM template on every cold boot, under a guard that lives in **work RAM**
+   (`$0182-$0184` = `'USO'`), so it is gone after every power cycle. The
+   template's `$7DF0` is `$00` — byte-identical to NEW GAME's `STA $6C` with
+   `A = $00`.
 
-   **No engine patch is warranted** — `prg_ram = 0` and `prg_nvram = 8192`, so
-   power-on clears zero bytes.
+   **The integrity check cannot notice**: `$F219` writes the template to both the
+   live and shadow copies, and the template's own tail is `41 4D 49`, so
+   "live == shadow and tail is `'AMI'`" passes on a blank block. Block 2 is also
+   the only block with no checksum and no repair path — its two COPY3 entries are
+   `$7D00 → $7D00`, self-copies that do nothing — and its live copy at `$6D00` is
+   never read by gameplay code at all.
 
-   *To close:* work out which fields live in `$6D00-$6FFF`. If block 2 carries the
-   player's location, that explains the reported symptom and it is the game's own
-   behaviour rather than a defect here.
+   **This would happen on real hardware.** Not worth fixing: a mod that preserved
+   block 2 would be deliberately unfaithful. Recorded so the symptom is never
+   misdiagnosed as an emulator bug again.
 
 3. **blargg CPU suite on this engine** — the engine gate, for the day the
    submodule is bumped. **Ask before running it**: it takes many minutes and it
@@ -147,10 +155,22 @@
    **Do not start the implementation before item 0** — it would be tuned against a
    build nobody has checked.
 
-7. **Input reaching the guest.** Trivial and currently untested: does the title
-   menu accept a button press, and does pressing it advance past the menu. Cheapest
-   possible item on this list and it closes the "is it actually playable or just
-   rendering" question.
+7. ~~**Input reaching the guest**~~ — **DONE.** Two recorded playthroughs, 84
+   and 712 input steps, reaching the title menu, character creation, a dungeon, a
+   shop, a save, a death and a reload. Research §6.
+
+   The route is measured, so a hand-written vector has a chance: `START` pressed
+   at frame **2400** leaves the title screen (it is on an attract timer, and input
+   outside roughly frames 2200–2490 is ignored rather than queued); the story
+   intro runs from ~3100; the character-naming keyboard is up from ~5400 and
+   **START skips it**.
+
+   Worth recording because the path to that answer was bad twice: three
+   hand-written vectors missed the window and were read as "the game ignores
+   input", and a later sweep comparing colour counts at 400-frame intervals
+   concluded input did nothing when it plainly worked. `--record-input` settles it
+   in one run because it logs what the **guest** read, so a press consumed by a
+   host overlay never enters the vector at all.
 
 ## Explicitly Not Started, and Why
 

@@ -812,16 +812,68 @@ Also: a 1-frame *headless* run never calls `save_write`, so "the file came back
 unchanged" after one frame proves nothing. Any such test needs a run long enough
 to reach the exit write.
 
-### 7.5 What is still open
+### 7.5 The cause, in full: block 2 is the position, and it is destroyed by design
 
-The save is loaded and two of three blocks are accepted, yet CONTINUE does not
-visibly resume the player's position. The leading candidate is **block 2**: it is
-the one block the game destroys on every cold boot, and if it carries the
-player's location, that is the answer — and it would be the game's answer, not a
-defect. Not yet established which fields live in `$6D00-$6FFF`.
+**Block 2 holds the player's location.** Its shadow page 0 ends with a 9-byte
+header written by `$BD1F` and restored by `$BD60`:
 
-The capture contains a real instance: title screen at frame 13791, `START` at
-13925, elsewhere by 14011.
+| SRAM | RAM field | meaning |
+|---|---|---|
+| `$7DF0` | `$6C` | **map / scene id** — three ROM tables index a 64-entry table with it |
+| `$7DF1`,`$7DF2` | `$70`,`$90` | coordinate word 1, nibble-swapped: `($70>>4) \| ($90<<4)` (`$EB09`) |
+| `$7DF3`,`$7DF4` | `$B0`,`$D0` | coordinate word 2, same packing |
+| `$7DF5`-`$7DF8` | `$03C0`,`$03C1`,`$0421`,`$0620` | stat/index fields, semantics unresolved |
+| `$7DFD`-`$7DFF` | — | `41 4D 49` |
+
+**CONTINUE reads it.** `$C9DA` maps the save-service bank, calls `$BC06` →
+`$BCDA` → LOAD, and LOAD ends with `JSR $BD60` — the exact inverse of the writer.
+So the map id and both coordinates at the moment CONTINUE finishes come straight
+out of `$7DF0-$7DF4`.
+
+**And that is the region `$F1CD` → `$F219` overwrites on every cold boot**, with
+the ROM template at `PRG $02FE00`. Template byte `$7DF0` is `$00` — and NEW GAME
+at `$C961` does `LDA #$00 / STA $6C`. **The reformatted position is byte-identical
+to a fresh new game's.** That is why the symptom is "drops me into the first
+cave".
+
+### 7.6 Why the integrity test cannot catch it
+
+This is the elegant part, and it is the real defect.
+
+`$F219` writes the template into *both* the live and shadow copies, and the
+template's own bytes at `+$FD..+$FF` are `41 4D 49`. So `$F0A4`'s block-2 test —
+"live == shadow, and the tail is `'AMI'`" — **passes on a freshly reformatted
+block.** The game cannot distinguish a blank block 2 from a real one.
+
+Worse, block 2 is the only block with **no redundancy machinery at all**:
+
+```
+SUM3  ($F26D):  71 74 77 7A 7D 7D     <- block 2 gets $7D only
+COPY3 ($F298):  F0 60 | 71 74 | 74 71 | 77 7A | 7A 77 | 7D 7D | 7D 7D
+```
+
+Blocks 0 and 1 each get two-way checksums and a two-way repair. Block 2's two
+COPY3 entries are `$7D00 → $7D00` — **self-copies, no-ops** — so a mismatch falls
+straight to `$F216: JMP $F219` and reformats. And block 2's **live copy at `$6D00`
+is never read by gameplay code at all**: the only readers of `$6D00-$6FFF` in the
+whole ROM are the integrity compare itself. It exists solely to be compared
+against.
+
+### 7.7 Verdict
+
+**This is the game's own behaviour and it would happen on real hardware.** The
+guard that skips the block-2 destroy is a marker in NES work RAM at `$0182-$0184`
+(`'U','S','O'`), which is not battery-backed, so it is gone after every power
+cycle — exactly as it is here.
+
+That is the complete answer, and it is a satisfying one: the emulator is innocent,
+the save is written correctly and is read correctly, and the game deliberately
+overwrites its own position data at every cold boot while an integrity check that
+*looks* protective is structurally incapable of noticing.
+
+Not worth "fixing" here — a mod that preserved block 2 would be deliberately
+unfaithful. It is recorded so the symptom is never misdiagnosed as an emulator
+bug again, which is what cost the most time in this section.
 
 ---
 
@@ -831,9 +883,9 @@ Written down so the gaps are visible rather than assumed away.
 
 | | Why it matters | Plan item |
 |---|---|---|
-| **Co-simulation past one playthrough** | §6 covers 2,895 frames to the town. A second route, or the shops and a save/reload, is still uncompared | 0 |
-| **Input reaching the guest** | Whether the title menu accepts a button press at all. Trivially testable and still untested | 7 |
-| **What block 2 holds** | The save is loaded and blocks 0/1 are accepted; block 2 is erased by the game every boot (§7). Which fields live in `$6D00-$6FFF` is unmapped | 2 |
+| **Co-simulation past one playthrough** | §6 covers 2,895 frames to the town. A second route exists (14,434 frames, shop/save/reload, in `tmp/playthrough2/`) and has been **seeded** but **not** co-simulated — no Mesen reference has been generated for it | 0 |
+| ~~Input reaching the guest~~ | **Now measured** — `START` at frame 2400 leaves the title; the naming keyboard at ~5400 is skipped with `START` (§6). Two recorded sessions confirm it | — |
+| ~~What block 2 holds~~ | **Mapped** — it is the player's map id and two coordinate words, destroyed by the game every cold boot by design (§7.5-7.7) | — |
 | **MMC3 IRQ (`$C000`/`$C001` latch)** | Whether the game drives the scanline counter at all is unmeasured. If it does, that is a timing path the engine models differently from a naive renderer | 4 |
 | **Sprite behaviour** | Nothing is known about this cart's sprites — not that it flickers, and not that it does not. The sibling spent a whole first phase on this for a *different* game; **measure, do not assume** | 5 |
 | **Whether a map exceeds 256 columns** | The one measurement that decides whether the SMB-style widescreen is possible at all. Cheap, and it needs a recorded playthrough | 6 |

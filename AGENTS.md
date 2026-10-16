@@ -42,7 +42,7 @@ Build: `./build_and_run.sh` (windowed) or pass host flags (`--frames`, `--input`
 | Native coverage | **100%** at boot and in gameplay — 7,642 seed roots across 18 banks; 0 interpreted ROM cycles at boot, 3 in gameplay (§3) |
 | Mods | **None** — and research says none are possible (§ "Display mods") |
 | Engine patches | **None** |
-| Verified against an oracle | **MesenCE — 60-frame boot AND a 2,895-frame played session.** CIRAM/OAM byte-exact at boot; in the playthrough CIRAM within 16 bytes on 97.7% of frames and the picture is visually identical, though byte state diverges permanently from ~frame 1980 (§ "Co-simulation") |
+| Verified against an oracle | **MesenCE — 60-frame boot AND one 2,895-frame played session.** CIRAM/OAM byte-exact at boot; in the playthrough CIRAM within 16 bytes on 97.7% of frames and the picture is visually identical, though byte state diverges permanently from ~frame 1980 (§ "Co-simulation"). A second 14,434-frame session is seeded but **not** co-simulated |
 
 **The accuracy claim is bounded, and the bound matters.** Both a 60-frame boot
 and a **full 2,895-frame played session** have been co-simulated against MesenCE
