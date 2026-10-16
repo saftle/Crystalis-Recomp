@@ -28,18 +28,23 @@ enabled and is the measurement that decides whether any "show more of this game"
 feature can mean anything here (`docs/research.md` §4.3).
 
 ```bash
-tools/play_record.sh playthrough 3000
+tools/play_record.sh playthrough
 ```
 
-Plays in a window and leaves a replayable vector, a `CRYS_TRACE=1` log and a
-screenshot per frame in `tmp/playthrough/`. Close the window when you have what
-you came for — the vector records the true frame count, but only if you close it
-normally rather than `SIGKILL`ing it.
+Plays in a window and leaves a replayable vector, a `CRYS_TRACE=1` log and
+screenshots in `tmp/playthrough/`. Close the window when you have what you came
+for — the vector records the true frame count, but only if you close it normally
+rather than `SIGKILL`ing it.
+
+**Runs until you close it by default.** How long it takes to reach the part you
+want is not knowable in advance, and a capped run that stops short is worse than
+a long one. `tools/play_record.sh playthrough 3000` alone no longer caps anything;
+pass `CRYS_UNLIMITED=0` for the cap back.
 
 | | |
 |---|---|
 | `CRYS_SHOT_EVERY` | **present** every N frames, not a screenshot interval |
-| `CRYS_SCALE` · `CRYS_FRAMES` · `CRYS_UNLIMITED` | window scale · frame cap · run until closed |
+| `CRYS_SCALE` · `CRYS_FRAMES` · `CRYS_UNLIMITED` | window scale · frame cap · run until closed (**default on**) |
 | `CRYS_LAUNCHER` · `CRYS_UNCAPPED` | keep the launcher · run as fast as the machine can |
 
 Two traps baked into the script:

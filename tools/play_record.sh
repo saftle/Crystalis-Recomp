@@ -11,6 +11,11 @@
 #
 #   tools/play_record.sh <name> [frames]
 #
+# [frames] is IGNORED unless CRYS_UNLIMITED=0. The default is to run until you
+# close the window, because how long it takes to reach the part you want is not
+# knowable in advance and a capped run that stops short is worse than a long one.
+# Pass CRYS_UNLIMITED=0 with [frames] when a fixed length is what you want.
+#
 # Everything lands in tmp/<name>/, one folder per run (AGENTS.md), and the
 # folder is left holding:
 #
@@ -23,16 +28,21 @@
 #
 # Environment knobs, all optional:
 #
-#   CRYS_SHOT_EVERY PRESENT every N frames              (default 1, which is only
-#                   affordable because the scale is pinned -- see the measured note
-#                   on the config below before raising WindowScale).
-#   CRYS_SCALE      window scale for the capture       (default 1; raise to 2 if
-#                   272x256 is awkward to play; the PNGs get ~4x the bytes)
-#   CRYS_FRAMES     default frame count, overridable by the second argument (2000)
 #   CRYS_UNLIMITED  1 runs until you CLOSE THE WINDOW, ignoring CRYS_FRAMES and
-#                   omitting --exit-after           (default 0)
+#                   omitting --exit-after          (default 1; set 0 for a cap)
+#   CRYS_SHOT_EVERY PRESENT every N frames          (default 10)
+#   CRYS_SCALE      window scale for the capture    (default 1; raise to 2 if
+#                   272x256 is awkward to play; the PNGs get ~4x the bytes)
+#   CRYS_FRAMES     frame cap, used only when CRYS_UNLIMITED=0 (default 2000)
 #   CRYS_LAUNCHER   1 keeps the recomp-ui launcher; 0 skips it  (default 0)
 #   CRYS_UNCAPPED   1 runs as fast as the machine can   (default 0, frame-paced)
+#
+# CRYS_SHOT_EVERY is 10 rather than the sibling project's 1 because unlimited is
+# now the DEFAULT here: a playthrough that reaches gameplay is tens of thousands
+# of frames, and one PNG per frame of that is tens of thousands of files and
+# gigabytes in tmp/. Use CRYS_SHOT_EVERY=1 for a short capped capture when you
+# want every frame. Raising WindowScale has its own cost, and it is a READBACK
+# cost rather than a file-size one -- see the pin-the-resolution note below.
 #
 # WHY --ram-init zeros is passed HERE and not only in the replay: the flag does
 # not imply headless, so the windowed run can take it too -- and it must, or the
@@ -50,8 +60,8 @@ if [ -z "$NAME" ]; then
     exit 2
 fi
 FRAMES="${2:-${CRYS_FRAMES:-2000}}"
-UNLIMITED="${CRYS_UNLIMITED:-0}"
-SHOT_EVERY="${CRYS_SHOT_EVERY:-1}"
+UNLIMITED="${CRYS_UNLIMITED:-1}"
+SHOT_EVERY="${CRYS_SHOT_EVERY:-10}"
 SCALE="${CRYS_SCALE:-1}"
 LAUNCHER="${CRYS_LAUNCHER:-0}"
 UNCAPPED="${CRYS_UNCAPPED:-0}"

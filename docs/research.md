@@ -15,10 +15,12 @@ handle cited from `AGENTS.md`, `README.md` and `plan.md`.
 1. **Crystalis needs no game-specific work to run.** Mapper 4 (MMC3) with 256 KB
    PRG is the engine's most-exercised non-NROM board, and the stock ROM boots,
    runs its intro, and reaches the title screen and its menu (§1, §2).
-2. **Native coverage is now 100%, up from 5.9%** (§3). 1,811 seed roots, and the
-   build is byte-identical to the unseeded one — which matters because a hook
-   site only exists in recompiled code (§3.1). It bought hookability, not speed:
-   the LLE PPU is the bottleneck, not the interpreter.
+2. **Native coverage is 100%, up from 5.9%** (§3). 7,642 seed roots across 18
+   banks, and the build is byte-identical to the unseeded one — which matters
+   because a hook site only exists in recompiled code (§3.1). It bought
+   hookability, not speed: the LLE PPU is the bottleneck, not the interpreter.
+   **Seeding from a boot is not seeding the ROM** — boot-only roots and the
+   playthrough's roots overlapped by exactly one address.
 3. **No display mod is possible on this cartridge, and that is measured.** The
    horizontal world is 256 columns — `$2000` and `$2400` are the same page — so
    neither overscan nor widescreen has anything real to show (§4).
@@ -26,13 +28,19 @@ handle cited from `AGENTS.md`, `README.md` and `plan.md`.
    CIRAM and OAM are byte-exact and all of 2 KB of RAM agrees except one fast
    counter (§5). The two harnesses label frames one apart, which is now measured
    and re-measured every run (§5.1).
-5. **Timing is right.** ~29780 cycles/frame against an NTSC model value of
+5. **A full played session co-simulates end to end** (§6). 2,895 frames through
+   a dungeon to the town: CIRAM within 16 bytes on 97.7% of frames, and the two
+   sides look identical frame for frame. The documented RNG risk did not
+   materialise. The byte state does diverge permanently from ~frame 1980, every
+   class of it is understood, and none of it is visible (§6.5).
+6. **Timing is right.** ~29780 cycles/frame against an NTSC model value of
    29780.5 (§2).
-6. **Horizontal mirroring, not vertical** — confirmed in the ROM's own single
+7. **Horizontal mirroring, not vertical** — confirmed in the ROM's own single
    `STA $A000`, the header bit, and the engine's mirroring-aware nametable
    accessor all agreeing (§1, §4.3).
-7. **Input has to be played, not scheduled.** The title screen's attract timer
-   swallows anything pressed outside a ~250-frame window (§4).
+8. **Input has to be played, not scheduled.** The title screen's attract timer
+   swallows anything pressed outside a ~250-frame window (§4). Measured route in
+   §6: `START` at frame 2400 leaves the title, `START` skips the naming screen.
 
 ---
 
@@ -178,11 +186,17 @@ than thousands of scattered one-instruction misses:
 
 1,811 distinct addresses is the size of the problem, not its difficulty.
 
-### Measuring it, and the result
+### Measuring it
 
 ```bash
+# 1. an idle boot -- the attract loop and the menus
 ./build-cycle/nes_game "roms/Crystalis (USA, Europe).nes" \
-  --frames 5000 --ram-init zeros --miss-log tmp/seeds/miss.txt
+  --frames 5000 --ram-init zeros --miss-log tmp/seeds/boot.txt
+
+# 2. a recorded playthrough -- title, dungeon, overworld, town (§6)
+./build-cycle/nes_game "roms/Crystalis (USA, Europe).nes" \
+  --frames 2895 --input tmp/playthrough/repro.input \
+  --ram-init zeros --miss-log tmp/seeds/play.txt
 ```
 
 `--miss-log` writes `4k:<4K-bank>:<addr> <count>` lines, mergeable across runs.
@@ -191,18 +205,37 @@ line, with the count informational. Seeding an address that never executes is
 harmless — the recompiler decodes the same constant ROM bytes the interpreter
 would — so seeds do not need to be *proven* entry points, only plausible ones.
 
-**1,811 addresses** were merged, across **8 of the cart's 64 four-KB banks** —
-which is the shape of the game: heavy execution in a handful of banks, reached
-dynamically from the vectors. Two addresses in bank `$3C` account for ~40M
-interpreter starts between them and are where any curation would start.
+### The result, and the part that was measured the wrong way first
 
-| | before | after |
-|---|---|---|
-| Native cycles (5000 frames) | 8,855,595 (**5.9%**) | 148,885,777 (**100.0%**) |
-| Interpreted ROM cycles | 140,030,191 | **9** |
-| Generated C | 252 KB (2 files) | 1.6 MB (8 files) |
-| `nes_game` | 4.10 MB | 5.36 MB |
-| **10000-frame run** (3 runs each, median) | **86.2 s** | **82.0 s** |
+| | unseeded | boot seeds | **boot + playthrough** |
+|---|---|---|---|
+| Roots | — | 1,811 | **7,642** (18 banks) |
+| Native cycles, 5000-frame boot | 8,855,595 (**5.9%**) | 148,885,777 (100%) | 100% |
+| Interpreted ROM cycles, boot | 140,030,191 | 9 | **0** |
+| **Native cycles, 2895-frame playthrough** | — | **49.4%** | **100%** |
+| Interpreted ROM cycles, playthrough | — | ~43.6M (50.5%) | **3** |
+| Generated C | 252 KB (2 files) | 1.6 MB (8 files) | **4.3 MB (19 files)** |
+| `nes_game` | 4.10 MB | 5.36 MB | **6.78 MB** |
+| **10000-frame boot** (3 each, median) | 86.2 s | 82.0 s | **82.2 s** |
+| **2895-frame playthrough** | — | 24.1 s | **23.6 s** |
+
+**The single most useful number in that table is the one the first attempt did not
+have.** Boot-only seeds covered 1,811 addresses across 8 banks. The playthrough's
+miss log contained 5,832 addresses, of which **exactly one** was already in the
+file. An idle boot exercises the attract loop and essentially none of the game.
+
+So the first version of this file made Crystalis hookable on its title screen and
+**not in a dungeon** — which is the only place an interesting mod would live.
+Seeding from a boot is not "seeding the ROM"; it is seeding the part of the ROM
+you happened to watch.
+
+The three remaining interpreted ROM cycles are **one address, `4k:25:9FFF`, hit
+once in 2,895 frames** — the last byte of a 4 KB page, reached by falling through
+rather than by a call. Seeding it would buy nothing.
+
+**Build cost is not the problem.** All 19 generated files recompile in **0.64 s**
+wall. The ~35-minute first build in this project is almost entirely `recomp-ui`;
+the cycle codegen is seconds.
 
 ### What it bought, and what it did not
 
@@ -212,23 +245,33 @@ reason for doing this**, and it is why the file was added only after the oracle
 comparison existed.
 
 **Bought, barely: speed.** 86.2 s → 82.0 s over 10,000 frames — **4.9%**, and
-reproducible (three runs each side, spread under 0.3 s). Real, and far too small to
-be the point: the interpreter was never the bottleneck, the LLE PPU is. Anyone
-reaching for `cycle_seeds.txt` as a performance fix should know 5% is the ceiling
-it buys on this cart.
+reproducible (three runs each side, spread under 0.3 s). Extending to gameplay
+added a further 2.1% there (24.1 s → 23.6 s over the playthrough). Real, and far
+too small to be the point: the interpreter was never the bottleneck, the LLE PPU
+is. Anyone reaching for `cycle_seeds.txt` as a performance fix should know ~5% is
+the ceiling it buys on this cart.
 
 Both builds were made from the same tree with only `cycle_seed_file` present or
 absent, in the same build directory, so recomp-ui stayed cached and the
 comparison is like-for-like.
 
-**Proved it changed nothing else.** The decisive check, and the reason item 1 was
-sequenced after item 0: the same ROM and the same input on the 5.9% build and the
-100% native build produce **byte-identical frame logs** — all 8,129,532 bytes of
-per-frame CPU RAM, CIRAM, palette, OAM and picture across 60 frames.
+**Proved it changed nothing else, twice.** The decisive check, and the reason
+item 1 was sequenced after item 0: the same ROM and the same input on the 5.9%
+build and the 100% native build produce **byte-identical frame logs** — all
+8,129,532 bytes of per-frame CPU RAM, CIRAM, palette, OAM and picture across 60
+frames.
 
 ```
 cmp tas/runs/boot60s/cyc/frames.bin tas/runs/seeded60/cyc/frames.bin
   >>> FRAME LOGS BYTE-IDENTICAL
+```
+
+**Then again at 4× the scale and 48× the size**, which is the check that matters
+because gameplay reaches far more code:
+
+```
+cmp <1811-seed playthrough log> <7642-seed playthrough log>
+  >>> PLAYTHROUGH FRAME LOG BYTE-IDENTICAL (392 MB)
 ```
 
 **That is the whole claim in one command**: the seeds moved execution from the
@@ -247,11 +290,23 @@ completely healthy and does nothing.
 This is why a mod cannot be written before the seeds are in place, and it is
 worth stating here rather than rediscovering it later.
 
-**Now satisfied**: `src/cycle_seeds.txt` carries 1,811 roots and
-`[game] cycle_seed_file` is wired, so native coverage is 100% (§3). What remains
-is placement — a hook must sit at a seeded address, and a run that reaches new
-states will extend the seed file, which should be committed together with
-whatever finding needed it.
+**Satisfied at boot**: `src/cycle_seeds.txt` carries 1,811 roots and
+`[game] cycle_seed_file` is wired, so native coverage is 100% over a 5,000-frame
+boot (§3).
+
+**Now satisfied in gameplay too.** Boot-only seeds left the playthrough at
+**49.4%**; merging the playthrough's miss log took it to **100%**, with 3
+interpreted ROM cycles left (one address, hit once in 2,895 frames). 7,642 roots
+across 18 banks.
+
+The finding worth keeping is *how little the two runs overlapped*: the
+playthrough contributed 5,831 new roots against the boot's 1,811, with **one**
+address in common. **Seed from the deepest route available, not from a boot.**
+
+Still open, because `--miss-log` merges and never subtracts: the shops, a second
+dungeon, save/reload and the ending are not covered by any recorded route yet, so
+this file will grow again. Nothing measured so far says that is expensive — the
+whole generated tree recompiles in under a second.
 
 ---
 
@@ -443,13 +498,148 @@ answered.
 
 ---
 
-## 6. Not Yet Measured
+## 6. A Played Session, Co-Simulated End to End
+
+The first accuracy result in this project (§5) stopped at a 60-frame boot. This
+is the same gate run over a **complete recorded playthrough** — power-on, title,
+character creation, story, a dungeon, the overworld, and the town.
+
+The vector is a real played session, not a schedule: `tools/play_record.sh`,
+2,895 frames, 84 input steps, 567 frames with a button held.
+
+```
+title screen      ~2200-2490   cursor on START
+story intro       ~3100
+naming keyboard   ~5400        START skips it
+dungeon           ~1900-2000
+overworld         ~2040+
+town              ~2850
+```
+
+### 6.1 The result
+
+Measured on **every one of the 2,895 frames**, cycle frame N+1 against MesenCE
+frame N:
+
+| | |
+|---|---|
+| **CIRAM byte-exact** (the world's tile layout) | 37.5% of frames |
+| **CIRAM within 16 bytes** | **97.7% of frames** |
+| CIRAM over 100 bytes off | 0.8% of frames (24 frames) |
+| OAM byte-exact | 47.5% of frames |
+| CPU RAM byte-exact | 6.6% of frames |
+
+Mean differing bytes per frame, by region:
+
+| region | RAM | OAM | CIRAM |
+|---|---|---|---|
+| 0–300 | 2.2 | 0.0 | 19.2 |
+| 300–600 | 23.0 | 2.6 | 13.9 |
+| 600–1200 | 18.5 | 4.5 | 4.1 |
+| 1200–1980 | 12.4 | 7.7 | 4.0 |
+| **1980–2400** | **152.1** | **128.1** | 7.2 |
+| 2400–end | 164.3 | 130.3 | 5.5 |
+
+Two things are true at once and both matter. Through frame ~300 the two sides are
+effectively identical. From ~1980 the byte state genuinely diverges by an order
+of magnitude and **never recovers**. In between is a band that differs constantly
+but never accumulates.
+
+**And yet the game looks the same.** Frames 2100 and 2700, Mesen left and the
+cycle backend right, are visually indistinguishable: same player position, same
+enemies, same HUD, same town layout. So the divergence from 1980 is real in the
+byte state and invisible on screen.
+
+### 6.2 Why the byte differences are not what they look like
+
+**This is not alignment jitter.** Choosing the better shift separately for every
+frame instead of one global shift changes almost nothing — 187 clean frames vs
+188. If a wrong offset were the whole story, per-frame selection would collapse
+the diffs. It does not.
+
+Each residual class was identified rather than assumed:
+
+- **Sub-frame sampling phase** — `$01F5` differs on 50% of frames, `$01F8`,
+  `$0045`, `$0046`, `$06FF`, `$014E`, `$0220`, `$0628-$062B` on ~30% each. These
+  are per-frame counters; each differs on some frames and not others, never
+  accumulates, and is the same signature §5 found on the 60-frame boot.
+- **`$0008` is a constant +2** on every frame from 1980 (C4/C2, 6D/6B, 42/40,
+  83/81). A timer read a hair apart, not a position.
+- **OAM is the same sprites in a different slot order.** At frames 2100, 2200 and
+  2400 the on-screen sprite set is identical and only the ordering differs —
+  Mesen slot 28 holds what the cycle backend had one slot later. This matters
+  only for two overlapping sprites of equal priority. Past 2600 the on-screen set
+  itself differs, in slots holding sprites outside the visible X range.
+- **The palette burst is sampled mid-write.** At frame 1420 the game is rewriting
+  its palette and the two sides sit at different points in that burst: `$3F00`
+  reads `0x0F` on ours and `0x00` on Mesen. That is exactly the visible
+  difference — black backdrop on the right, grey on the left, with every tile in
+  the same place.
+- **`$3F10/$3F14/$3F18/$3F1C` differ on every frame** — the sprite entry-0 mirror
+  documented in §5. The engine keeps them at stale `0x00`; Mesen mirrors `$3F00`
+  into them.
+
+### 6.3 The RNG risk did not materialise
+
+The standing worry was that Crystalis rolls its dungeons and loot from an RNG in
+RAM, so the two sides would diverge the moment a roll was compared. **They did
+not.** The session goes through a dungeon, out through the overworld and into the
+town, and the picture stays identical throughout. The addresses that diverge from
+1980 onward are player and timer state (`$0008`-`$000E`), not an RNG cell.
+
+That is the answer `plan.md` 0 was waiting for, and it is a good one.
+
+### 6.4 Two alignments, not one — a defect this run found in the harness
+
+The **picture** and the **state** snapshot at different points in the frame and
+need different shifts. On this run, measured directly:
+
+| | cycle frame N vs mesen frame N | vs N+1 |
+|---|---|---|
+| picture, frame 2000 | **0 px** | 3 px |
+| picture, frame 2700 | **113 px** | 16119 px |
+| picture, frame 2800 | **0 px** | 5 px |
+| RAM (60-frame boot, §5) | 258 | **14** |
+
+`diff_tas.py` derived its shift from RAM and then reused it for the pictures, so
+it compared pictures one frame off. It now detects and prints the picture
+alignment separately.
+
+Two more things it was doing wrong, both removed:
+
+- **It mapped both sides to palette indices.** Cross-renderer palette emulation
+  differs, so nearest-match assigns different indices to the same colour: it
+  reported "0.0% match" on frames that are visibly identical. It now compares
+  per-channel RGB with a tolerance of 64/255 — a measured separator, since
+  palette noise stays under it and content differences blow past it immediately.
+- **It printed that number as if it were a verdict.** It now says plainly that it
+  is not a gate, because it is not one. CIRAM is the renderer-independent signal
+  and side-by-side PNGs are the confirmation.
+
+### 6.5 What this does not establish
+
+**The byte state is not verified past frame ~1980.** It diverges, the divergence
+is permanent, and while its visible consequences are nil and every class of it is
+understood, "understood" is not "correct". A wrong-but-invisible sprite ordering
+is still wrong.
+
+**The picture comparison is not a gate.** Cross-renderer RGB cannot be one. The
+claims here rest on CIRAM byte-comparison and on looking at both sides, not on a
+pixel metric.
+
+**One playthrough is one playthrough.** It covers the cave, the dungeon, the
+overworld and the town. It does not cover the shops, the second dungeon, a boss,
+or saving and reloading.
+
+---
+
+## 7. Not Yet Measured
 
 Written down so the gaps are visible rather than assumed away.
 
 | | Why it matters | Plan item |
 |---|---|---|
-| **Co-simulation past boot** | §5 establishes 60 frames from power-on. Everything beyond is uncompared, and the RNG question is the whole risk | 0 |
+| **Co-simulation past one playthrough** | §6 covers 2,895 frames to the town. A second route, or the shops and a save/reload, is still uncompared | 0 |
 | **Input reaching the guest** | Whether the title menu accepts a button press at all. Trivially testable and still untested | 7 |
 | **Battery save write and round-trip** | The cart is battery-backed; persistence is a real user-visible behaviour | 2 |
 | **MMC3 IRQ (`$C000`/`$C001` latch)** | Whether the game drives the scanline counter at all is unmeasured. If it does, that is a timing path the engine models differently from a naive renderer | 4 |
@@ -465,7 +655,7 @@ and has a clear ceiling in the number of instructions the cart actually contains
 
 ---
 
-## 7. Tooling and Infrastructure Notes
+## 8. Tooling and Infrastructure Notes
 
 Engine and harness facts that cost time to find and are not obvious from the
 engine's own README.
@@ -496,7 +686,7 @@ engine's own README.
 
 ---
 
-## 8. Open Questions About This Cart
+## 9. Open Questions About This Cart
 
 Things that are known to be worth knowing and are deliberately not answered yet,
 each because answering it needs a measurement rather than a guess.
@@ -520,7 +710,7 @@ each because answering it needs a measurement rather than a guess.
 
 ---
 
-## 9. Prior Art Consulted
+## 10. Prior Art Consulted
 
 - **Super Dodgeball Recomp** (sibling project) — the structural template for
   this repository: the cycle-backend build, the co-simulation gate shape, the

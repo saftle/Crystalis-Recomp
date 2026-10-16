@@ -15,7 +15,7 @@ You bring the ROM. Nothing from the cartridge ships here.
 |---|---|
 | **Runs** | boots, plays the intro, reaches the `CRYSTALIS` title screen and its `START / CONTINUE` menu by frame 2500 |
 | **Timing** | ~29,780 cycles/frame against an NTSC model value of 29,780.5 |
-| **Verified against** | MesenCE 2.2.1 — a 60-frame boot with **CIRAM and OAM byte-exact** and 14 RAM byte-differences in 60 frames |
+| **Verified against** | MesenCE 2.2.1 — a 60-frame boot (CIRAM and OAM byte-exact) **and** a full 2,895-frame played session through a dungeon to the town |
 | **Mods** | none |
 | **Engine patches** | none, and none needed so far |
 
@@ -108,19 +108,20 @@ accurate hardware timing.
 
 **Not done, in order of how much it matters:**
 
-- **Verification stops at a 60-frame boot.** The gate exists and **passes** — RAM,
-  CIRAM, palette and OAM compared byte-for-byte against MesenCE 2.2.1, CIRAM and
-  OAM exact — but nothing past boot has been compared. [`docs/plan.md` 0](docs/plan.md)
-  has the rest, and flags the specific risk: Crystalis rolls its dungeons from an
-  RNG in RAM, which is the classic way a co-simulation run goes sideways. Until
-  that is answered, "it renders" is not "it is correct".
+- **Verification covers one playthrough, and its state is not byte-exact past
+  frame ~1980.** The gate **passes**: over 2,895 recorded frames the two sides look
+  identical and CIRAM stays within 16 bytes on 97.7% of frames, and the documented
+  RNG risk did **not** materialise. But the byte state does diverge permanently in
+  that second half — every class of it is understood and none of it is visible,
+  which is not the same as correct ([`docs/research.md` §6.5](docs/research.md)).
 - **Input is untested.** Whether the title menu accepts a button press has not
   been checked.
 - **100% native coverage, and that is barely a speed result.** Seeds took it from
-  5.9% to 100% — worth 4.9% (86.2 s → 82.0 s over 10,000 frames, reproducible),
-  because the PPU is the bottleneck and always was. What they really bought is
-  *hookability*: a mod hook only exists in recompiled code, so at 5.9% no mod
-  could be written against this ROM at all.
+  5.9% to 100% — worth 4.9%, because the PPU is the bottleneck and always was.
+  What they really bought is *hookability*: a mod hook only exists in recompiled
+  code, so at 5.9% no mod could be written against this ROM at all.
+  Seeding from a boot is not enough — boot-only roots and the playthrough's
+  overlapped by exactly one address.
   [`docs/research.md` §3](docs/research.md).
 - **No display mods.** None ship for this cart. What is and is not possible is in
   [`docs/research.md` §4](docs/research.md); what is still open is in
@@ -211,7 +212,8 @@ Crystalis Recomp/
 | `--frame-log-at mesen --frame-log FILE` | per-frame state snapshots (RAM, CIRAM, palette, OAM, picture indices) for co-simulation |
 | `--mem-frame N --mem-out FILE` | memory dump at a frame |
 | `--miss-log FILE` | lists ROM addresses that ran on the interpreter, as `4k:<bank>:<addr> <count>` — the input to `src/cycle_seeds.txt` |
-| `--frame-shift N` | `diff_tas.py` only: pin the frame alignment instead of measuring it |
+| `--frame-shift N` | `diff_tas.py` only: pin the **state** alignment instead of measuring it |
+| `--pic-tol N` | `diff_tas.py` only: the per-channel RGB tolerance for the picture layer (default 64) |
 | `--record-input FILE` | records the played session to FILE as a replayable `--input` vector |
 | `--save-file FILE` | headless battery-save persistence. A bare headless run saves nothing |
 | `--align 0-3` | snapshot alignment |

@@ -2,7 +2,7 @@
 """diff_tas.py — first-divergence report for a TAS run dir (cycle backend).
 
 Usage:
-  python3 tools/tas/diff_tas.py tas/runs/r400 [--image-threshold 90]
+  venv/bin/python3 tools/tas/diff_tas.py tas/runs/r400 [--frame-shift N] [--pic-tol N]
 
 Layers (stops at first red):
   1. liveness: cyc rc 0, logged frames == requested
@@ -10,8 +10,10 @@ Layers (stops at first red):
      palette indices, OAM) byte-compared against Mesen bins, joined on
      video-frame index. No stack masking: the cycle CPU pushes real return
      addresses, so the stack page must match too.
-  3. images (informational): cyc shot_*.png vs mesen mesen_*.ppm —
-     cross-renderer RGB always differs by palette emulation; same-index only.
+  3. pictures (informational): cyc shot_*.png vs mesen mesen_*.ppm,
+     per-channel RGB with a tolerance. The picture alignment is detected
+     separately from the state alignment -- they are different points in the
+     frame and need different shifts.
 
 Exit 0 iff liveness green; state/image findings are reported, not gated (yet).
 """
@@ -22,9 +24,21 @@ import struct
 import sys
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")))
-from tools.compare_frames import image_to_palette_indices  # noqa: E402
 import numpy as np
 from PIL import Image
+
+# Per-channel RGB tolerance for the picture layer, 0-255.
+#
+# This number is a MEASUREMENT, not a taste. Two renderers that emulate the same
+# NES palette differently disagree by small per-channel amounts across large
+# areas -- on a full playthrough, frames whose content is visibly identical
+# differ by up to ~300 px at >64 and by tens of thousands of px at >8. Content
+# differences (a scene change, a missing sprite) blow past 64 immediately. So 64
+# separates "different palette emulation" from "different picture".
+#
+# Do not lower it to make a run look better, and do not map either side to
+# palette indices instead -- see the block comment in main().
+PIC_TOL = 64
 
 
 def load_jsonl(path):
@@ -164,9 +178,9 @@ def diff_state(rundir, shift=None):
 
 def main():
     rundir = sys.argv[1]
-    thr = 90.0
-    if "--image-threshold" in sys.argv:
-        thr = float(sys.argv[sys.argv.index("--image-threshold") + 1])
+    global PIC_TOL
+    if "--pic-tol" in sys.argv:
+        PIC_TOL = int(sys.argv[sys.argv.index("--pic-tol") + 1])
     shift = None
     if "--frame-shift" in sys.argv:
         shift = int(sys.argv[sys.argv.index("--frame-shift") + 1])
@@ -207,35 +221,78 @@ def main():
     if not diff_state(rundir, shift):
         ok = False
 
-    # 3. images, secondary: cross-renderer RGB always differs by palette
-    # emulation; same-index only, informational
+    # 3. pictures, secondary. THREE things this deliberately does NOT do, each of
+    #    which produced a wrong answer before it was measured (research 6.4):
+    #
+    #    a) It does NOT map either side to palette indices. Cross-renderer palette
+    #       emulation differs, so nearest-match in g_nes_palette assigns different
+    #       indices to the same colour and reports ~97% of pixels "differing" on
+    #       two visibly identical screens.
+    #    b) It does NOT reuse the state alignment. The PICTURE and the STATE
+    #       snapshot at different points in the frame, so they need different
+    #       shifts -- measured k=0 for the picture and k=+1 for RAM on the same
+    #       run. The picture shift is detected separately and printed.
+    #    c) It does NOT call a sub-threshold difference a failure. Sub-threshold
+    #       deltas ARE the palette-emulation noise; only pixels beyond PIC_TOL
+    #       carry content.
     shots = sorted(glob.glob(os.path.join(out_c, "shots", "shot_*.png")))
-    print(f"image pairs: {len(shots)} cyc shots, threshold {thr}% (informational)")
-    worst = None
-    for sp in shots:
-        base = os.path.basename(sp)
-        try:
-            f = int(base.split("_")[1].split(".")[0])
-        except (IndexError, ValueError):
-            continue
+    print(f"image pairs: {len(shots)} cyc shots, tolerance {PIC_TOL}/255 per channel "
+          f"(informational)")
+
+    def pic_bad(f):
+        """Pixels differing beyond tolerance, or None if the pair is missing."""
+        sp = os.path.join(out_c, "shots", f"shot_{f:05d}.png")
         mp = os.path.join(out_m, f"mesen_{f:05d}.ppm")
-        if not os.path.exists(mp):
-            continue
-        ref = np.array(Image.open(mp).convert("RGB"))
-        rec = np.array(Image.open(sp).convert("RGB"))
+        if not (os.path.exists(sp) and os.path.exists(mp)):
+            return None
+        ref = np.array(Image.open(mp).convert("RGB")).astype(np.int16)
+        rec = np.array(Image.open(sp).convert("RGB")).astype(np.int16)
         if ref.shape != rec.shape:
-            print(f"  f={f}: shape {ref.shape} vs {rec.shape} — skipped")
-            continue
-        ri, _ = image_to_palette_indices(ref)
-        ci, _ = image_to_palette_indices(rec)
-        pct = 100.0 * np.sum(ri == ci) / ri.size
-        flag = "" if pct >= thr else "  <-- BELOW THRESHOLD"
-        if worst is None or pct < worst[1]:
-            worst = (f, pct)
-        if flag or f < 2:
-            print(f"  f={f}: palette_idx {pct:5.1f}%{flag}")
-    if worst:
-        print(f"worst frame: f={worst[0]} {worst[1]:.1f}%")
+            return None
+        return int((np.abs(ref - rec).max(axis=2) > PIC_TOL).sum())
+
+    frames = []
+    for sp in shots:
+        try:
+            frames.append(int(os.path.basename(sp).split("_")[1].split(".")[0]))
+        except (IndexError, ValueError):
+            pass
+
+    # Detect the picture alignment independently, and show the scores so a change
+    # in it is visible rather than silently baked in.
+    scores = []
+    for k in (-1, 0, 1):
+        tot = cnt = 0
+        for f in frames:
+            b = pic_bad(f + k)
+            if b is None:
+                continue
+            cnt += 1
+            tot += b
+        if cnt:
+            scores.append((tot / cnt, k, cnt))
+    if scores:
+        scores.sort()
+        detail = "  ".join("k%+d:%.1f" % (k, v) for v, k, _ in scores)
+        print(f"picture alignment: cycle N vs mesen N{scores[0][1]:+d}  "
+              f"(mean pixels beyond tolerance -- {detail})")
+        pshift = scores[0][1]
+        worst = None
+        for f in frames:
+            b = pic_bad(f + pshift)
+            if b is None:
+                continue
+            if worst is None or b > worst[1]:
+                worst = (f, b)
+        clean = sum(1 for f in frames if (pic_bad(f + pshift) or 1) == 0)
+        print(f"picture: {clean} of {len(frames)} frames identical within "
+              f"{PIC_TOL}/255")
+        if worst:
+            print(f"worst picture frame: f={worst[0]} {worst[1]} px "
+                  f"({100.0 * worst[1] / 61440:.2f}% of screen)")
+        print("  NOT A GATE. Two renderers emulate the NES palette differently, so "
+              "this number\n  stays noisy on frames that are visibly identical. "
+              "Trust CIRAM above, and\n  side-by-side PNGs over this.")
     print("GREEN" if ok else "RED")
 
 

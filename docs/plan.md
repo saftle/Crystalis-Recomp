@@ -3,10 +3,10 @@
 > **Where this is.** The cycle-accurate backend builds and runs the stock ROM
 > with zero game-specific work: it boots, plays its intro and reaches the
 > `CRYSTALIS` title screen with a `START / CONTINUE` menu by frame 2500
-> (research §2). Native coverage is **100%** (research §3). A 60-frame boot has
-> been co-simulated against MesenCE and **passes** with CIRAM and OAM byte-exact
-> (research §5) — item 0 is three-quarters done; what remains is extending the same
-> harness past boot.
+> (research §2). Native coverage is **100%** at boot and in gameplay, from
+> 7,642 seed roots across 18 banks (research §3). A 60-frame boot **and** a full
+> 2,895-frame played session have been co-simulated against MesenCE and **pass**
+> (research §5, §6); item 0's remaining work is a second route.
 
 ## Where Things Stand
 
@@ -35,30 +35,40 @@
    result is **CIRAM and OAM byte-exact, and all of 2 KB of RAM agreeing except
    one fast counter** (`$01FA`, which oscillates `98↔9A` and reads ±2 on sub-frame
    sampling phase). Palette differs only at the four documented sprite entry-0
-   mirrors.
+   mirrors. Then a **recorded playthrough** (§6) — `tools/play_record.sh`, 2,895
+   frames, title → naming → story → dungeon → overworld → town — compared on
+   every frame.
 
-   Along the way the harness found a trap worth keeping: **the two sides label
-   frames one apart**, so comparing at the same index makes a correct build report
-   a permanently red gate on a few counter bytes. `diff_tas.py` now measures and
-   prints the shift every run (§5.1).
+   **The RNG question is answered: it did not materialise.** The session crosses a
+   dungeon and the picture stays identical; the addresses that diverge from frame
+   ~1980 are player and timer state, not an RNG cell. CIRAM is within 16 bytes on
+   **97.7%** of frames and the two sides are visually indistinguishable.
+
+   Along the way the harness found two traps worth keeping (§5.1, §6.4): **the two
+   sides label frames one apart**, and **the picture and the state snapshot at
+   different points in the frame, so they need different shifts**. Both are now
+   measured and printed every run.
 
    *Remaining, in order:*
-   1. **Extend forward past the intro, frame by frame, and find the first
-      divergent frame.** This is the RNG question and it is still unanswered:
-      Crystalis generates dungeons and loot from an RNG in RAM, so the moment a
-      roll is compared decides whether the harness needs RNG pre-seeding. Note
-      any divergent address and whether it is RNG state.
-   2. Extend to the title screen, then into gameplay — which needs a recorded
-      playthrough (`tools/play_record.sh`), since the title screen's attract
-      timer defeats hand-written vectors.
-   3. Mask `$01FA` only if it stays a sub-frame sampling artefact; if it drifts
-      instead of oscillating, that is a real divergence and this gate is the
-      thing that catches it.
+   1. **Explain the permanent state divergence from frame ~1980** (§6.5). Every
+      class of it is identified — sub-frame sampling on counters, a constant +2 on
+      `$0008`, the same sprites in a different OAM slot order — and none of it is
+      visible. But understood is not correct, and sprite-evaluation order is the
+      one that could matter.
+   2. **Mask `$01FA`** now that it is confirmed a sub-frame sampling artefact
+      across a whole playthrough rather than a 60-frame curiosity.
+   3. **A second route** — the shops, a second dungeon, a save/reload — to check
+      the one playthrough is not a lucky path.
 
-1. ~~**Raise native coverage**~~ — **DONE: 5.9% → 100%.** 1,811 seed roots merged
-   from a 5000-frame `--miss-log` run, across 8 of the cart's 64 four-KB banks;
-   `src/cycle_seeds.txt` wired by `[game] cycle_seed_file`. 9 interpreted ROM
-   cycles remain. Research §3.
+1. ~~**Raise native coverage**~~ — **DONE: 5.9% → 100%, at boot AND in
+   gameplay.** 7,642 seed roots across 18 banks, merged from **two** `--miss-log`
+   runs; `src/cycle_seeds.txt` wired by `[game] cycle_seed_file`. 0 interpreted
+   ROM cycles at boot, 3 in gameplay (one address, hit once). Research §3.
+
+   The first attempt seeded from a 5,000-frame **boot** only and reached 49.4% in
+   gameplay. The playthrough's miss log shared **exactly one address** with it.
+   Boot-only seeds made this cart hookable on its title screen and not in a
+   dungeon.
 
    Two honest notes on what it bought:
 

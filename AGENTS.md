@@ -39,16 +39,18 @@ Build: `./build_and_run.sh` (windowed) or pass host flags (`--frames`, `--input`
 |---|---|
 | Boots and runs | Yes. Intro sequence, `CRYSTALIS` title screen, `START / CONTINUE` menu by frame 2500 |
 | Cycles/frame | ~29,779.7 against an NTSC model value of 29,780.5 |
-| Native coverage | **100%** (was 5.9%) — 1,811 seed roots; 9 interpreted ROM cycles remain (§3) |
+| Native coverage | **100%** at boot and in gameplay — 7,642 seed roots across 18 banks; 0 interpreted ROM cycles at boot, 3 in gameplay (§3) |
 | Mods | **None** — and research says none are possible (§ "Display mods") |
 | Engine patches | **None** |
-| Verified against an oracle | **MesenCE, 60-frame boot** — CIRAM and OAM byte-exact, 14 RAM byte-differences (§ "Co-simulation") |
+| Verified against an oracle | **MesenCE — 60-frame boot AND a 2,895-frame played session.** CIRAM/OAM byte-exact at boot; in the playthrough CIRAM within 16 bytes on 97.7% of frames and the picture is visually identical, though byte state diverges permanently from ~frame 1980 (§ "Co-simulation") |
 
-**The accuracy claim is bounded, and the bound matters.** A 60-frame boot has
-been co-simulated against MesenCE and passes with CIRAM and OAM byte-exact (§
-"Co-simulation"). **Nothing past boot has been compared.** "It renders" is a
-statement about this build running; "it is byte-exact for 60 frames from power-on"
-is the strongest claim here, and extending it is `docs/plan.md` 0.
+**The accuracy claim is bounded, and the bound matters.** Both a 60-frame boot
+and a **full 2,895-frame played session** have been co-simulated against MesenCE
+(§ "Co-simulation"). At boot, CIRAM and OAM are byte-exact. Across the playthrough
+the two sides look identical and CIRAM stays within 16 bytes on 97.7% of frames —
+but **the byte state diverges permanently from ~frame 1980**, every class of it
+understood and none of it visible. "It renders correctly" is supported; "its state
+is byte-exact" is not, past that point.
 
 **The sibling project at `~/Documents/Super Dodgeball Recomp/` is the structural
 template** — build layout, tooling shape, documentation conventions, verification
@@ -199,15 +201,27 @@ looking at anything else.
 
 ## Known Issues (Current State)
 
-### Native coverage is 100%, and seeds are not a speed fix
+### Native coverage is 100%, and a boot is not a ROM
 
-`src/cycle_seeds.txt` carries 1,811 roots from a 5000-frame `--miss-log` run and
-`[game] cycle_seed_file` is wired. 9 interpreted ROM cycles remain.
+`src/cycle_seeds.txt` carries **7,642** roots across 18 banks and
+`[game] cycle_seed_file` is wired. 0 interpreted ROM cycles at boot; 3 in
+gameplay (one address, `4k:25:9FFF`, hit once in 2,895 frames).
+
+**Seed from the deepest route you have, never from a boot.** Seeding from a
+5,000-frame idle boot gave 1,811 roots across 8 banks and left gameplay at 49.4%.
+The recorded playthrough's miss log added 5,831 more and overlapped the boot's by
+**exactly one address** — an idle boot exercises the attract loop and essentially
+none of the game. A boot-seeded file makes this cart hookable on its title screen
+and not in a dungeon.
+
+`--miss-log` merges across runs and never subtracts, so the file only grows. The
+shops, a second dungeon, save/reload and the ending are not covered by any
+recorded route yet.
 
 **Seeds are for hookability, not speed.** 86.2 s → 82.0 s over 10,000 frames is
-**4.9%** — real, reproducible, and far too small to be the point: the LLE PPU is
-the bottleneck and the interpreter never was. Do not reach for the seed file as a
-performance knob.
+**4.9%**, and extending into gameplay added 2.1% more — real, reproducible, and
+far too small to be the point: the LLE PPU is the bottleneck and the interpreter
+never was. Do not reach for the seed file as a performance knob.
 
 They exist because **a `[[mod_function_hook]]` site only exists in recompiled
 code.** `hook_site_here()` returns false for an interpreter block, so a hook at
@@ -216,9 +230,10 @@ non-zero callback count, and never fires** — looking perfectly healthy and doi
 nothing.
 
 **The proof they changed nothing else**: seeded and unseeded builds produce
-**byte-identical frame logs** (8,129,532 bytes over 60 frames). Re-run that `cmp`
-after any seed change; if it ever comes out different, the seeds are wrong and no
-amount of green elsewhere will show it.
+**byte-identical frame logs** — 8,129,532 bytes over 60 frames, and 392 MB over
+the 2,895-frame playthrough. Re-run that `cmp` after any seed change; if it ever
+comes out different, the seeds are wrong and no amount of green elsewhere will
+show it.
 
 `--miss-log` merges across runs, so a run that reaches new states **adds** lines
 and never removes them. Commit an extension together with whatever finding needed
@@ -347,6 +362,17 @@ game in a window and records what the guest actually read via `--record-input`
 (built on the `CycHostExtras::input` callback), so the game decides when input
 lands.
 
+**Measured route from power-on to the naming screen** (so a hand-written vector
+has a chance, and so a recorded one can be sanity-checked): `START` pressed at
+frame 2400 leaves the title screen; the story intro runs from ~3100; the
+character-naming keyboard is up from ~5400 and **START/Enter skips it**. Past
+that the game needs real play, which is what the recorder is for.
+
+- **`tools/play_record.sh` runs until you close the window** (`CRYS_UNLIMITED`
+  defaults to 1, unlike the sibling project's 0). The `[frames]` positional is
+  ignored unless `CRYS_UNLIMITED=0`. `CRYS_SHOT_EVERY` defaults to 10 rather
+  than 1 for the same reason: a run that reaches gameplay is tens of thousands of
+  frames, and one PNG each is tens of thousands of files in `tmp/`.
 - **Close the window normally, never `SIGKILL`.** The `# N frames, M input steps`
   trailer is written from the destructor; without it the replay covers the wrong
   number of frames and reads as "the artifact did not reproduce".
@@ -411,6 +437,42 @@ candidate -- k+1:14  k+0:258  k+2:263  k-1:439  k-2:586)
 **Do not "fix" a red co-simulation diff by editing guest-visible state, and do not
 assume the same index means the same frame.** Find the first divergent frame, and
 check whether it is a constant offset on a counter before treating it as a bug.
+
+### THE SECOND TRAP: there are TWO alignments, not one
+
+The **picture** and the **state** snapshot at different points in the frame, so
+they need **different shifts**. Measured on one run:
+
+| | cycle N vs mesen N | vs N+1 |
+|---|---|---|
+| picture (frame 2000) | **0 px** | 3 px |
+| picture (frame 2700) | **113 px** | 16119 px |
+| RAM (60-frame boot) | 258 | **14** |
+
+Deriving one shift from RAM and reusing it for pictures compares them a frame off.
+`diff_tas.py` now detects and prints the picture alignment separately.
+
+### Never map either side to palette indices to compare pictures
+
+Cross-renderer palette emulation differs, so nearest-match in `g_nes_palette`
+assigns different indices to the same colour: it reported **0.0% match** on
+frames that are visibly identical. Compare per-channel RGB with a tolerance
+instead — **64/255**, measured: palette noise stays under it, content differences
+blow past it immediately. And the picture layer is **not a gate**; the tool says
+so. Trust CIRAM and look at both sides.
+
+### What a real divergence looks like, and what does not
+
+Over a full 2,895-frame playthrough (research §6) the byte state diverges
+permanently from ~frame 1980 — 150+ RAM bytes and 130+ OAM bytes per frame — and
+the two sides still look **identical**. Every class is identified: sub-frame
+sampling on a dozen counters, a constant +2 on `$0008`, the same sprites in a
+different OAM slot order, and the game's palette-write burst sampled mid-write.
+
+**So a large byte diff is not by itself a bug report.** Check which addresses,
+whether it accumulates, and whether the picture moved. Per-frame shift selection
+does not rescue a genuine divergence — it changed nothing (187 clean frames vs
+188), which is how to tell the two apart.
 
 ### Known-benign residuals
 
