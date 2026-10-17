@@ -513,6 +513,12 @@ Masked or understood; a new one is not benign until it is understood:
 
 ### MesenCE invocation traps
 
+- **`--ram-init` defaults to `pattern`, and every vector in this repo was recorded
+  with `zeros`.** The game reads uninitialised RAM for branch decisions — under
+  `--ram-init ones` the naming-screen prompt does not render and an NPC picks a
+  different conversation — so a replay without the flag walks a completely
+  different path (research §11). **Always pass `--ram-init zeros` explicitly**,
+  including when just checking a vector still works.
 - **Never run `Mesen` bare.** It opens a GUI. Headless means `--testRunner` plus a
   Lua script, and `--version` is not a flag.
 - **The sandbox must own the executable.** MesenCE reads `settings.json` from the

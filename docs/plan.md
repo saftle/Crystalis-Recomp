@@ -74,6 +74,11 @@
 
    *Remaining:*
    1. **A third route** — a boss, the ending — if the first two are ever doubted.
+   2. **Power-on RAM in the TAS format.** `tas/*.tas.json` carries no RAM state and
+      `run_tas.py` hardcodes `--ram-init zeros`, so a **third-party** TAS replays
+      only if it was recorded under one of the three modes `--ram-init` accepts
+      (research §11). Our own vectors are unaffected — both were recorded with
+      `zeros`. Only worth doing if a published TAS is actually wanted.
 
 1. ~~**Raise native coverage**~~ — **DONE: 5.9% → 100%, at boot AND in
    gameplay.** **10,307 seed roots across 21 banks**, merged from **three**

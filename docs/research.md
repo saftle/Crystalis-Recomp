@@ -1148,7 +1148,82 @@ independent implementations of a game this timing-sensitive.
 
 ---
 
-## 11. Not Yet Measured
+## 11. The Game Reads Uninitialised RAM — What That Means for a Third-Party TAS
+
+Asked directly: if a published full-playthrough TAS were downloaded, could it be
+replayed against this game, or does the game's RNG have to be pre-seeded to match
+the vector? **The power-on RAM has to match.** Measured, not assumed.
+
+### 11.1 The experiment
+
+Same recorded vector, same 14,434 frames, three power-on RAM states:
+
+```bash
+for m in zeros pattern ones; do
+  ./build-cycle/nes_game ROM --frames 14434 \
+      --input tas/vectors/crys_playthrough2.input \
+      --ram-init $m --shot-every 200 --screenshot tmp/$m_%05d.png
+done
+```
+
+At frame 8000:
+
+| `--ram-init zeros` | `pattern` | `ones` |
+|---|---|---|
+| outdoors in the town, **20 gold** | status menu open, **0 gold** | status menu open, **0 gold** |
+
+Three completely different playthroughs from identical inputs. Divergence starts
+early and never recovers: `ones` differs from frame 800, and from frame ~3000 all
+three are 30,000–50,000 pixels apart — whole different scenes, not a sprite.
+
+### 11.2 It is not (only) an RNG roll
+
+The mechanism is **branch decisions reading RAM the game never initialises**:
+
+- the character-naming screen's prompt text does not render at all under `ones`;
+- an NPC picks a **different conversation** (`Oh, it's you. I'm sorry I ran from
+  you when we first met`) under `ones`.
+
+Once one decision goes the other way, the scripted inputs mean something
+different — the same `START` opens a menu instead of entering the world — and the
+run diverges permanently. The dungeon at frame 2000 of the *first* playthrough was
+identical across all three modes, so dungeon layout is not obviously affected;
+it is the UI and dialogue branching that is.
+
+### 11.3 The trap this exposes in our own tooling
+
+`--ram-init` **defaults to `pattern`** (`hw_machine.c`: `CycRamInit cyc_ram_init
+= CYC_RAM_PATTERN`), and every vector in this repository was recorded and is
+replayed with `--ram-init zeros`. So:
+
+> **Replaying any tracked vector without `--ram-init zeros` produces a different
+> run.** The flag defaults to the one state we never use.
+
+MesenCE is already pinned to match (`Nes.RamPowerOnState = AllZeros`), so both
+sides of the co-simulation agree — but only because both were configured to.
+
+### 11.4 What a downloaded TAS would need
+
+| | state here |
+|---|---|
+| `.tas.json` fields | `source`, `rom_md5_headerless`, `mask_map`, `frames` — **no RAM state** |
+| `run_tas.py` | hardcodes `--ram-init zeros` on the cycle side |
+| `--ram-init` accepts | `zeros`, `ones`, `pattern` only — **no arbitrary blob** |
+| `--load-state FILE` | exists, but resumes at the state's frame rather than setting frame-0 RAM |
+
+So a third-party vector replays only if it was recorded under one of those three
+modes. Otherwise the harness needs to carry a power-on RAM image — which means
+adding it to `.tas.json`, feeding it to the cycle backend (a frame-0 savestate is
+the likely route, since `--ram-init` takes no blob) **and** to MesenCE, whose
+`Nes.RamPowerOnState` only offers its own named modes.
+
+**Nothing here affects the two recordings in this repository.** Both were made with
+`--ram-init zeros` and are always replayed with it, which is why they reproduce
+and why the co-simulation matches.
+
+---
+
+## 12. Not Yet Measured
 
 Written down so the gaps are visible rather than assumed away.
 
@@ -1173,7 +1248,7 @@ cart actually contains.
 
 ---
 
-## 12. Tooling and Infrastructure Notes
+## 13. Tooling and Infrastructure Notes
 
 Engine and harness facts that cost time to find and are not obvious from the
 engine's own README.
@@ -1204,7 +1279,7 @@ engine's own README.
 
 ---
 
-## 13. Open Questions About This Cart
+## 14. Open Questions About This Cart
 
 Things that are known to be worth knowing and are deliberately not answered yet,
 each because answering it needs a measurement rather than a guess.
@@ -1228,7 +1303,7 @@ each because answering it needs a measurement rather than a guess.
 
 ---
 
-## 14. Prior Art Consulted
+## 15. Prior Art Consulted
 
 - **Super Dodgeball Recomp** (sibling project) — the structural template for
   this repository: the cycle-backend build, the co-simulation gate shape, the
