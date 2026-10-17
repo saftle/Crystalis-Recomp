@@ -63,14 +63,16 @@
       the one playthrough is not a lucky path.
 
 1. ~~**Raise native coverage**~~ — **DONE: 5.9% → 100%, at boot AND in
-   gameplay.** 7,642 seed roots across 18 banks, merged from **two** `--miss-log`
-   runs; `src/cycle_seeds.txt` wired by `[game] cycle_seed_file`. 0 interpreted
-   ROM cycles at boot, 3 in gameplay (one address, hit once). Research §3.
+   gameplay.** **10,307 seed roots across 21 banks**, merged from **three**
+   `--miss-log` runs (an idle boot and two recorded playthroughs);
+   `src/cycle_seeds.txt` wired by `[game] cycle_seed_file`. 0 interpreted ROM
+   cycles at boot, 3 and 6 on the two playthroughs. Research §3.
 
    The first attempt seeded from a 5,000-frame **boot** only and reached 49.4% in
-   gameplay. The playthrough's miss log shared **exactly one address** with it.
-   Boot-only seeds made this cart hookable on its title screen and not in a
-   dungeon.
+   gameplay. Each playthrough's miss log then shared **exactly one address** with
+   the file. Boot-only seeds made this cart hookable on its title screen and not
+   in a dungeon, and one playthrough alone would still have left the shop,
+   equipment and save code unseeded.
 
    Two honest notes on what it bought:
 
