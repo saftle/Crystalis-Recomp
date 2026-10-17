@@ -1,13 +1,22 @@
 # Mod packages
 
-**Empty, and deliberately — not for want of trying.** Two display mods were built,
-measured and removed; `docs/research.md` §4 has the record. The short version:
-this cartridge's horizontal world is **256 columns** (`$2000` and `$2400` are the
-same page), so a margin has nothing real to show, and the PPU always generates
-exactly 256×240 so there is no overscan to reveal either.
+**One ships: `crystalis.overscan-crop`.** It presents the game's own **248×222**
+rectangle of the 256×240 picture instead of all of it — which is what an
+emulator's overscan removal does, and what a video of this game in one shows. It
+is off by default, and the rectangle is derived from the box the game draws
+inside rather than from a generic setting: the status bar's blue field is
+`x=12..251` inside a 4 px border, so the box's outer edge is `x=8..255` and its
+bottom border ends at `y=225` — giving **left 8, right 0, bottom 14**, plus a top
+of 4 for the repeating leftover band above the game's own art.
 
-The directory and the build's preload copy stay, so the first real package needs
-no restructuring.
+The crop is **asymmetric on purpose**. MesenCE's own setting takes the same off
+every side because it has to work for every cartridge, and on this one its
+8/8/8/8 removes a band that is 57.4% drawn art; the right margin does not exist
+at all, because the game's box closes on the last column.
+
+Nothing can show this cartridge **more**: the horizontal world is 256 columns
+(`$2000` and `$2400` are the same page) and the PPU always generates exactly
+256×240. A crop removes pixels; it never reveals any.
 
 A package is a **declaration**, not code. A `.nesmod` archive may not carry
 native code, so it names features whose implementation is statically linked into
@@ -27,16 +36,39 @@ mods/packages/<package-id>/<version>/manifest.toml
 
 The **version is a directory**, not a field you edit in place.
 
-Packages are **data only, by necessity**. A `.nesmod` archive may not carry native
-code, so a package is a *declaration* of a feature whose implementation is
-statically linked into `nes_game` (in `src/crys_host_extras.c`) and selected by a
-stable id. Two consequences worth knowing before writing the first one:
+## Enabling one without the launcher
 
-- A package **cannot carry a different licence from the code it points at**. It is
-  the same work, described differently — see [`NOTICE.md`](../NOTICE.md).
-- The manifest parser is **line-based** (`key = value`, `[[section]]` tables,
-  `#` comments) and **single-line values only**. See the engine's
-  `docs/MOD_PACKAGES.md` for the full schema.
+The launcher writes `mods/state.toml` beside the executable. A headless run reads
+the same file, but only when told where the catalog is:
+
+```bash
+cat > build-cycle/mods/state.toml <<'EOF'
+format_version = 1
+
+[[package]]
+id = "crystalis.overscan-crop"
+version = "1.0.0"
+
+[[feature]]
+package_id = "crystalis.overscan-crop"
+id = "crop-overscan"
+enabled = true
+EOF
+
+./build-cycle/nes_game "roms/Crystalis (USA, Europe).nes" \
+  --frames 900 --ram-init zeros --mods-root build-cycle/mods \
+  --present-out "tmp/crop/p_%05d.png" --present-every 300
+```
+
+The feature prints `crys: overscan crop on, 248x222 (left 8 top 4 right 0
+bottom 14)` when it activates. **`--mods-root` is not optional in a headless
+run** — without it the catalog is never read and the feature silently stays off,
+which looks exactly like a feature that does nothing.
+
+`--crop game | L:T:R:B | off` overrides the saved selection (the host applies
+options after the mods activate), which is how the feature gets exercised in a
+scripted run without a mods directory, and how another emulator's crop numbers
+can be checked against this one without a rebuild.
 
 ## Rules learned the hard way on the sibling project
 

@@ -1,0 +1,59 @@
+# crystalis.overscan-crop - present this cartridge's own rectangle of the picture.
+#
+# A CROP, not a reveal: the NES PPU always generates exactly 256x240, so nothing
+# outside it is hidden and no feature can show this game more. What an emulator
+# does with "overscan removal" is remove what lies outside the game's drawn
+# area and zoom in, which is what a video of the game in one shows.
+#
+# The rectangle is 248x222 and it is ASYMMETRIC, measured off the game's own
+# frames rather than copied from a generic setting. Crystalis draws inside a
+# bordered box: the status bar's blue field is x=12..251 with a 4px border, so
+# the box's outer edge is x=8..255 and its bottom border ends at y=225.
+#
+#     left   8   x=0..7, outside the box, and the PPU's left-column fill, so
+#                nothing can ever be drawn there
+#     right  0   the box's border ends at x=255; the cave wall runs to the edge
+#     bottom 14   y=226..239, outside the box: flat backdrop then leftover tiling
+#     top    4   rows 0..3 are a repeating leftover band; row 4 is where the
+#                game's cave art starts
+#
+# MesenCE's own setting takes the same amount off every side because it has to
+# work for every cartridge. Its 8/8/8/8 removes real art on this one: 57.4% of
+# the band it removes from a gameplay frame is drawn cave wall, status panel and
+# playfield.
+#
+# There are no options. The rectangle is a property of the cartridge, measured,
+# not a player preference -- the one switch is whether to crop at all. Use
+# `--crop L:T:R:B` to try another emulator's numbers without a rebuild.
+#
+# See docs/research.md section 4 and tools/overscan_crop.py.
+
+format_version = 1
+id = "crystalis.overscan-crop"
+version = "1.0.0"
+name = "Overscan crop"
+author = "Crystalis Recomp"
+description = "Crops the presented picture to the part of it that is not blank."
+license = "MIT"
+resolver = "declarative"
+save_compatibility = "shared"
+
+[[target]]
+game_id = "crystalis"
+rom_crc32 = "bbe393db"
+
+[[feature]]
+id = "crop-overscan"
+name = "Crop overscan"
+description = "Presents the game's own 248x222 rectangle of the picture instead of all 256x240."
+group = "Display"
+# This changes the presented geometry, so it must not be combined with another
+# presentation mode -- HD packs take the same group.
+exclusive_group = "display-mode"
+# Off by default: a player who wants hardware parity must be able to leave it
+# off without hunting for the setting.
+default_enabled = false
+
+[[plugin]]
+feature = "crop-overscan"
+id = "crystalis.overscan-crop"

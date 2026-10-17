@@ -21,9 +21,11 @@ handle cited from `AGENTS.md`, `README.md` and `plan.md`.
    hookability, not speed: the LLE PPU is the bottleneck, not the interpreter.
    **Seeding from a boot is not seeding the ROM** — boot-only roots and the
    playthrough's roots overlapped by exactly one address.
-3. **No display mod is possible on this cartridge, and that is measured.** The
-   horizontal world is 256 columns — `$2000` and `$2400` are the same page — so
-   neither overscan nor widescreen has anything real to show (§4).
+3. **No display mod can show this cartridge MORE, and that is measured** — the
+   horizontal world is 256 columns, `$2000` and `$2400` are the same page, and the
+   PPU always generates exactly 256×240. An overscan **crop** is the opposite
+   operation and one ships: `crystalis.overscan-crop` presents the game's own
+   248×222 rectangle, derived from the box the game draws inside (§4).
 4. **Co-simulation against MesenCE works, and passes.** Over a 60-frame boot,
    CIRAM and OAM are byte-exact and all of 2 KB of RAM agrees except one fast
    counter (§5). The two harnesses label frames one apart, which is now measured
@@ -40,7 +42,7 @@ handle cited from `AGENTS.md`, `README.md` and `plan.md`.
    29780.5 (§2).
 7. **Horizontal mirroring, not vertical** — confirmed in the ROM's own single
    `STA $A000`, the header bit, and the engine's mirroring-aware nametable
-   accessor all agreeing (§1, §4.3).
+   accessor all agreeing (§1, §4.6).
 8. **Input has to be played, not scheduled.** The title screen's attract timer
    swallows anything pressed outside a ~250-frame window (§4). Measured route in
    §6: `START` at frame 2400 leaves the title, `START` skips the naming screen.
@@ -324,30 +326,132 @@ whole generated tree recompiles in under a second.
 
 ---
 
-## 4. Display Mods: Two Attempts, Both Dead Ends — and Why
+## 4. Display Mods
 
-**Nothing ships here.** Two features were built, measured, and removed. The
-results are recorded because the reasoning went wrong three times and should not
-have to go wrong a fourth.
+**One ships: an overscan crop.** One measurement kills the other two directions.
+The overscan work is the longest section here because the first answer was wrong
+in a specific, correctable way, and the measurement that corrects it also decides
+the feature's whole design.
 
-### 4.1 "Overscan removal" — wrong concept, twice over
+### 4.1 Nothing can show this game MORE
 
-- **There is nothing to reveal.** The NES PPU *always* generates exactly 256×240.
-  Nothing is hidden by the console. What sits either side of a scanline is
-  blanking padding in the **backdrop colour**, not game content — so anything
-  drawn out there is fabricated. (NESdev wiki, Overscan: *"The NES PPU always
-  generates a 256x240 pixel picture"*; *"The PPU puts signal in 256 of these and
-  a border at the left and right sides. The color of this border is the same as
-  the backdrop color."*)
-- **The direction is backwards.** Emulators implement overscan as a **crop**,
-  because a television shows only about 256×224 of the 240 lines. Mesen's
-  setting zooms **in**; setting it back to 0 — showing the whole picture — is the
-  no-overscan state. **This host already does that by default.**
-- The mod built here widened the canvas to (256+2n)×(240+2n) and reconstructed
-  the ring from the nametable. On the title screen it looked plausible and was
-  entirely made up.
+The NES PPU *always* generates exactly 256×240. Nothing is hidden by the console,
+and what sits either side of a scanline is blanking padding in the **backdrop
+colour**, not game content — so anything drawn out there is fabricated. (NESdev
+wiki, Overscan: *"The NES PPU always generates a 256x240 pixel picture"*; *"The
+PPU puts signal in 256 of these and a border at the left and right sides. The
+color of this border is the same as the backdrop color."*) The mod built on that
+premise widened the canvas to (256+2n)×(240+2n) and reconstructed the ring from
+the nametable: plausible on the title screen, entirely made up.
 
-### 4.2 "Widescreen" — the reconstruction worked, the premise did not
+**This is a fact about revealing, not about cropping.** Those are opposite
+operations, and reading the first as settling the second is the error §4.2
+corrects. An emulator's "overscan removal" is a **crop** — the border comes off
+and the picture zooms in — which is what a video of this game in an emulator
+shows, and it fabricates nothing.
+
+### 4.2 MesenCE's overscan, measured against the oracle
+
+**It is turn-on-able, and the Lua API will not show it.** The setting is
+`Nes.NtscOverscan.{Left,Right,Top,Bottom}` in `settings.json`, and it reaches the
+presented picture — but `LuaApi::GetRenderedFrame` calls
+`SendFrame(..., enableOverscan=false)` while `VideoDecoder::DecodeFrame` passes
+`true`. So `getScreenBuffer()` and `getScreenSize()` stay 256×240 at every
+setting; `emu.takeScreenshot()` returns a PNG built from the *live* decoder's
+buffer and does show it. `getDrawSurfaceSize()` reports the geometry directly.
+
+```
+Nes.NtscOverscan 0/0/0/0   takeScreenshot -> 256x240   getScreenSize 256x240
+Nes.NtscOverscan 8/8/8/8   takeScreenshot -> 240x224   getScreenSize 256x240
+                          getDrawSurfaceSize visibleWidth=240 visibleHeight=224
+                          overscan{t=8,b=8,l=8,r=8}
+```
+
+**The crop is a pure pixel subset.** `Core/NES/NesDefaultVideoFilter.cpp` writes
+`output(x,y) = input(x + overscan.Left, y + overscan.Top)` at a size of
+`(256-Left-Right) × (240-Top-Bottom)`. Measured, not read off the source alone:
+the 8/8/8/8 crop of a frame equals the sub-rectangle `[8:232, 8:248]` of the
+uncropped frame of the same run in **0 of 53,760 differing pixels**. No
+filtering, no resampling.
+
+**This project's picture agrees with Mesen's frame-for-frame**, so an identical
+crop is directly comparable. Frame 600 of a `--ram-init zeros` run, best
+alignment cycle N vs mesen N (k+0), mean per-channel delta **0.151/255**.
+
+### 4.3 A fixed crop is wrong for this cartridge — and "is this edge blank?" is the wrong question
+
+MesenCE's own 8/8/8/8 removes real game art here: on frame 2016 the band it
+removes is **57.4% drawn picture** — cave wall, status panel, playfield. But the
+reason a symmetric rectangle is wrong is not that the margins are small. It is
+that **the right margin does not exist**: the game's box closes on x=255.
+
+**The first attempt measured the wrong thing.** It asked how far in each edge
+stayed *flat*, over 242 frames of the recorded playthrough, and got a largest
+lossless crop of **0** — then concluded Crystalis was full-bleed and drew a crop
+that did nothing. Flatness is the wrong question on this cartridge, twice over:
+
+- **The leftover bands are tiled ART, not blank.** Above the box there is cave
+  wall; below it, flat backdrop and then leftover tiling. Neither is flat, so no
+  flatness test finds them.
+- **The left band is not blank either, only not the same colour every time.** It
+  is a solid cream bar on a town screen and flat backdrop on a dungeon screen, so
+  a flatness test reports a *different* margin per screen, and taking the minimum
+  over all of them yields zero.
+
+The question that works is **"where does the game draw?"**, and the game answers
+it itself.
+
+### 4.4 What ships: `crystalis.overscan-crop`, and the rectangle is 248×222
+
+Feature `crop-overscan`, `default_enabled = false`, no options — the rectangle is
+a measured property of the cartridge, not a player preference.
+
+**The status bar is the anchor.** It is the same bordered box on every screen
+that has one, and its blue field is `x=12..251` inside a 4 px border, so the
+box's **outer edge is x=8..255** and its **bottom border ends at y=225**. That
+fixes three sides at once:
+
+| side | crop | what is there |
+|---|---|---|
+| left | **8** | x=0..7, outside the box, and the PPU's left-column fill — the background pipeline cannot output a pixel for the first 8 columns of any scanline, so nothing can ever be drawn there |
+| right | **0** | the box's border ends at x=255, the last column; the cave wall runs to the edge and the box closes on it |
+| bottom | **14** | y=226..239, outside the box: flat backdrop, then leftover tiling |
+| top | **4** | rows 0..3 are a repeating leftover band — a white stripe with small blue and black notches on a dungeon screen, flat backdrop on a town screen, identical from screen to screen — and row 4 is where the game's cave art starts |
+
+**248×222, asymmetric on purpose.** MesenCE's setting takes the same amount off
+every side because it has to work for every cartridge; this rectangle is this
+cartridge's, and taking 8 off the right as well would cut the cave wall for
+nothing.
+
+`venv/bin/python3 tools/overscan_crop.py margin "tmp/ui/f_*.png" --top 4`
+re-derives left, right and bottom from the frames; the top is passed in because
+it is a judgement about a 4-row band rather than a box edge:
+
+```
+62 non-fade frames, 2 with a status bar (of 74 sampled)
+  status bar blue field: x 12..251  y 157..221
+  => box outer edge: x 8..255, bottom y=225
+  => crop  left=8 right=0 bottom=14 top=4
+  => 248x222  (89.6% of the pixels kept)
+```
+
+- **Lossless, and checked.** The presented picture is the *exact* sub-rectangle
+  of the un-cropped one: `248x222 == raw[4:226, 8:256]`, exact, on every frame
+  checked.
+- **Matches the oracle.** Our crop and MesenCE's crop with the identical
+  `8:4:0:14` on the same frame: **0 of 55,056 differing pixels** at tolerance
+  4, max per-channel difference **1/255** — the palette-emulation difference
+  every cross-renderer comparison here carries.
+- **Presentation only, and proved.** `--frame-log` with the crop on and off is
+  **byte-identical, 81,295,212 bytes over 600 frames**. `--screenshot` stays
+  256×240 with the crop on, which is correct: it is the co-simulation
+  measurement path and has to stay comparable to MesenCE's frame diff.
+
+**No engine patch, no `game.toml` key, no cycle seed.** `cyc_host_extras.h`'s
+`present` callback returns the game's own ARGB buffer with its own width and
+height, and `--present-out` writes it. The crop is that hook and nothing else.
+
+### 4.5 Widescreen — the reconstruction worked, the premise did not
 
 The compositor resolved canvas pixels from the frame's own state — line scroll →
 nametable tile → attribute → palette → pattern bytes, through `cyc_render_*` —
@@ -359,7 +463,7 @@ computed their nametable page as `(world_column >> 8) & 1`, and on this cartridg
 **`$2400` is an alias of `$2000`**, so each margin was handed a copy of the
 visible edge.
 
-### 4.3 The measurement that settles it
+### 4.6 The measurement that settles widescreen
 
 Run with `CRYS_TRACE=1`, sampling **every frame** (not just presented ones, which
 is how a first attempt read `x 0..0` and got the wrong answer):
@@ -380,9 +484,9 @@ crys: horizontal nametable pages $2000 vs $2400 differ in 0 of 1024 bytes   <- A
   those frames show the aliased page, so they reveal nothing.
 
 **Conclusion: the visible 256×240 is already the complete horizontal world.
-Neither overscan nor widescreen can show this game more than it already shows.**
+Widescreen cannot show this game more than it already shows.**
 
-### 4.4 The mistake worth remembering
+### 4.7 The mistake worth remembering
 
 The first attempt concluded "512-pixel-wide world" by comparing two nametable
 pages in CIRAM and finding 432 of 960 tile bytes different. **That measured the
@@ -404,7 +508,7 @@ static int sdb_ws_in_bounds(int wx) { return wx >= SDB_WS_LO && wx < SDB_WS_HI; 
 *the world's bounds are **the game's**, and anything outside them is backdrop.*
 Without that, a widescreen feature on a 256-wide world is necessarily a mirror.
 
-### 4.5 If widescreen is wanted anyway — the SMB route
+### 4.8 If widescreen is wanted anyway — the SMB route
 
 The owner's read is the right one: **a panning-camera area may still have more
 world than the nametable holds.** The sibling project states the distinction

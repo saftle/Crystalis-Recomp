@@ -7,22 +7,24 @@
  * nothing to guest state.
  *
  * ===========================================================================
- * There is no "show more of this game" mod, and that is a measured fact
+ * There is no "show MORE of this game" mod, and that is a measured fact
  * ===========================================================================
  *
  * This file previously held two display features. Both were removed, and the
  * reasons are recorded here because the reasoning cost three wrong turns and
  * should not have to cost a fourth:
  *
- * 1. "Overscan removal". Wrong twice over. The NES PPU ALWAYS generates exactly
- *    256x240 -- there is no hidden picture to reveal, and what sits either side
- *    of a scanline is blanking padding in the backdrop colour, not game content
- *    (NESdev wiki, Overscan: "The NES PPU always generates a 256x240 pixel
- *    picture" / "The color of this border is the same as the backdrop color").
- *    The direction is also backwards: emulators implement overscan as a CROP,
- *    because a television shows only about 256x224 of the 240 lines, and Mesen's
- *    setting zooms IN. Setting it to zero -- showing the whole picture -- is the
- *    no-overscan state, which is what this host already does by default.
+ * 1. "Overscan removal". The PPU always generates exactly 256x240, so there is
+ *    no hidden picture to reveal, and what sits either side of a scanline is
+ *    blanking padding in the backdrop colour, not game content (NESdev wiki,
+ *    Overscan: "The NES PPU always generates a 256x240 pixel picture" /
+ *    "The color of this border is the same as the backdrop color"). That half
+ *    is right and is why no feature ever shows this game MORE.
+ *
+ *    The half that was wrong was reading that as "nothing to build". Emulators
+ *    implement overscan as a CROP -- they remove the border and zoom IN, which
+ *    is what a video of this game in an emulator actually shows -- and a crop
+ *    invents nothing. See "Cropping the overscan" below.
  *
  * 2. "Widescreen". The reconstruction itself worked: it resolved canvas pixels
  *    from the frame's own scroll, nametable, attribute, palette and pattern
@@ -61,8 +63,67 @@
  * See docs/research.md for the map-extent question that decides it.
  *
  * ===========================================================================
+ * Cropping the overscan -- a CROP, measured off this cartridge's own frames
+ * ===========================================================================
+ *
+ * Mod package: crystalis.overscan-crop, feature "crop-overscan" (off by
+ * default). `--crop` is the developer override the host documents: an option is
+ * applied after the mods activate, so it wins over the saved selection.
+ *
+ * WHAT IT IS. The picture the window presents is a rectangle inside the
+ * machine's 256x240. Crystalis draws inside a bordered box and leaves leftover
+ * tiling outside it; this removes what is outside, and the result is 248x222.
+ *
+ * WHERE THE FOUR NUMBERS COME FROM. The status bar identifies this layout, and
+ * it is the same box on every screen that has one: its blue field is x=12..251
+ * with a 4px border, so the box's outer edge is x=8..255, and its bottom border
+ * ends at y=225. That fixes three sides at once --
+ *
+ *     left   8   x=0..7 is outside the box, and is the PPU's left-column fill,
+ *                so nothing can ever be drawn there
+ *     right  0   the box's border ends at x=255, the last column; the cave wall
+ *                runs to the edge and the box closes on it
+ *     bottom 14   y=226..239 is outside the box: flat backdrop, then leftover
+ *                tiling
+ *
+ * and the top is 4, from rows 0..3 being a repeating leftover band -- a white
+ * stripe with small blue and black notches on a dungeon screen, flat backdrop
+ * on others, identical from screen to screen -- with the game's cave art
+ * starting at row 4.
+ *
+ * The rectangle is asymmetric on purpose, and MesenCE's own setting is not the
+ * place to copy from: it has to work for every cartridge, so it takes the same
+ * amount off every side. Its 8/8/8/8 removes real art here -- 57.4% of the band
+ * it removes on a gameplay frame is drawn cave wall, status panel and playfield.
+ *
+ * WHY THE ASYMMETRY IS NOT A GUESS. "Is this edge blank?" is the wrong question
+ * and answering it is what produced a crop that did nothing: the leftover bands
+ * are tiled ART, and the left band is backdrop on a dungeon screen and a cream
+ * bar on a town screen, so no flatness test finds them. The question that works
+ * is "where does the game draw?", and the game's own box answers it. The numbers
+ * are held in tools/overscan_crop.py; docs/research.md section 4 has the
+ * measurements and tools/overscan_crop.py margin re-derives the margins.
+ *
+ * WHY IT IS SAFE TO COMPUTE. A crop is a pixel subset, so this writes no guest
+ * state and changes no emulation: output(x,y) is input(x+left, y+top), exactly
+ * what MesenCE does (Core/NES/NesDefaultVideoFilter.cpp, verified there: the
+ * crop of an uncropped frame equals the cropped one in 0 of 53760 pixels).
+ *
+ * WHY IT LIVES HERE. cyc_host_extras.h's `present` returns the game's own
+ * ARGB buffer with its own width and height, the window follows it, and
+ * --present-out writes it. That is the whole hook, so no engine patch, no
+ * game.toml key and no cycle seed are involved. --screenshot deliberately
+ * ignores `present` and stays 256x240, which is correct: it is the
+ * co-simulation measurement path and has to stay comparable to MesenCE's
+ * frame-by-frame diff.
+ * ===========================================================================
+ *
+ * ===========================================================================
  * What this file actually does
  * ===========================================================================
+ *
+ *   crop-overscan  (mod feature, off by default) presents the game's own
+ *                  rectangle of the picture instead of all 256x240.
  *
  *   --record-input   plays in a window and records what the guest read, as a
  *                    vector replayable with --input. Needed because hand-written
@@ -70,6 +131,9 @@
  *                    attract timer and ignores input outside a ~250-frame
  *                    window, and three hand-written attempts to reach gameplay
  *                    all missed it.
+ *
+ *   --crop WHAT      L:T:R:B pixels, "game" for this cartridge's rectangle, or
+ *                    "off". Overrides the mod selection.
  *
  *   CRYS_TRACE=1     prints the game's scroll range, which is the measurement
  *                    that decides whether any "show more of this game" feature
@@ -141,6 +205,96 @@ static void crys_probe_pages(void)
             cyc_render_nametable((uint16_t)(0x2400u + i))) diff++;
     fprintf(stderr, "crys: horizontal nametable pages $2000 vs $2400 differ in %d of 1024 bytes%s\n",
             diff, diff ? "" : "   <- ALIASED: the horizontal world is 256 columns");
+}
+
+/* ------------------------------------------------------------------ *
+ * Overscan crop
+ * ------------------------------------------------------------------ *
+ *
+ * The presented picture is a rectangle inside the machine's 256x240. Crystalis
+ * draws inside a bordered box and leaves leftover tiling outside it, and the
+ * crop removes exactly that, per side, by the amounts measured below.
+ */
+
+/* The picture the PPU always generates. */
+#define CRYS_PIC_W 256
+#define CRYS_PIC_H 240
+
+/*
+ * The crop, measured off the picture and not guessed. Every number here is a
+ * place where the game draws nothing, so removing it loses no game content.
+ *
+ * How each one was established (tools/overscan_crop.py and the frames of the
+ * recorded playthrough; docs/research.md section 4 has the full record):
+ *
+ *   left 8  The status bar's own box -- the thing that identifies this layout --
+ *          runs x=12..251 with a 4px border, so its outer edge is x=8..255.
+ *          x=0..7 is outside it. That band is also the PPU's own left-column
+ *          fill: the background pipeline cannot output a pixel for the first 8
+ *          columns of any scanline, so nothing can ever be drawn there.
+ *          It reads as a solid cream bar on a town screen and as flat backdrop
+ *          on a dungeon screen -- which is why "is the edge blank?" is the
+ *          wrong question and "where does the game draw?" is the right one.
+ *
+ *   right 0 The same box's border ends at x=255, the last column. There is
+ *          nothing to take: the playfield's cave wall runs to the edge and the
+ *          box closes on it. Cropping here cuts real art.
+ *
+ *   top 4  Rows 0..3 are a repeating leftover band. On a dungeon screen they
+ *          show as a white stripe with small blue and black notches, repeated
+ *          identically from one screen to the next; on others they show flat
+ *          backdrop. Row 4 is where the game's cave art starts. Four rows is
+ *          the depth of that band, not the 8 a symmetric NES crop would take --
+ *          rows 4..7 are drawn art.
+ *
+ *   bottom 14 The status bar's box border ends at y=225, so its outer edge is
+ *          y=225. Everything below is outside the box: y=226..236 is flat
+ *          backdrop, and y=237..239 is leftover tiling from the playfield.
+ *
+ * The result is 248x222, and it is asymmetric on purpose. MesenCE's own setting
+ * is symmetric because it has to work for every cartridge; this rectangle is
+ * this cartridge's, and taking 8 off the right as well would cut the cave wall
+ * for nothing.
+ */
+#define CRYS_CROP_L 8
+#define CRYS_CROP_T 4
+#define CRYS_CROP_R 0
+#define CRYS_CROP_B 14
+
+/* The rectangle in force. All zero is the stock picture, which is also what
+ * returning NULL from `present` means, so there is one "off" state. */
+static int s_crop_l, s_crop_t, s_crop_r, s_crop_b;
+
+static uint32_t s_crop_buf[CRYS_PIC_W * CRYS_PIC_H];
+
+static const uint32_t *crys_present(void *ctx, int *width, int *height)
+{
+    (void)ctx;
+    int l = s_crop_l, t = s_crop_t, r = s_crop_r, b = s_crop_b;
+    if (l + r >= CRYS_PIC_W || t + b >= CRYS_PIC_H) {
+        /* A rectangle that leaves nothing: refuse rather than hand the host a
+         * zero-sized picture. */
+        *width = CRYS_PIC_W;
+        *height = CRYS_PIC_H;
+        return cyc_frame_argb();
+    }
+
+    int w = CRYS_PIC_W - l - r;
+    int h = CRYS_PIC_H - t - b;
+    if (w == CRYS_PIC_W && h == CRYS_PIC_H) {
+        /* Nothing cropped: the machine's own buffer, no copy. */
+        *width = w;
+        *height = h;
+        return cyc_frame_argb();
+    }
+
+    const uint32_t *src = cyc_frame_argb();
+    for (int y = 0; y < h; y++)
+        memcpy(&s_crop_buf[y * w], &src[(y + t) * CRYS_PIC_W + l], (size_t)w * sizeof(uint32_t));
+
+    *width = w;
+    *height = h;
+    return s_crop_buf;
 }
 
 /* ------------------------------------------------------------------ *
@@ -297,7 +451,40 @@ __attribute__((destructor)) static void crys_report(void)
  * ------------------------------------------------------------------ */
 static const CycHostOption CRYS_OPTIONS[] = {
     { "--record-input", true, "record the played session to FILE as a replayable --input vector" },
+    { "--crop", true, "overscan crop as L:T:R:B pixels, \"game\" for this cartridge's, or \"off\"" },
 };
+
+/* Parse --crop. "off" is the stock picture; "game" is this cartridge's measured
+ * rectangle; anything else is four pixel counts, so a crop can be checked
+ * against another emulator's without a rebuild. */
+static bool crys_crop_parse(const char *value)
+{
+    if (!value || !value[0]) {
+        fprintf(stderr, "--crop: needs L:T:R:B, \"game\", or \"off\"\n");
+        return false;
+    }
+    if (!strcmp(value, "off") || !strcmp(value, "none")) {
+        s_crop_l = s_crop_t = s_crop_r = s_crop_b = 0;
+        return true;
+    }
+    if (!strcmp(value, "game")) {
+        s_crop_l = CRYS_CROP_L; s_crop_t = CRYS_CROP_T;
+        s_crop_r = CRYS_CROP_R; s_crop_b = CRYS_CROP_B;
+        return true;
+    }
+    int v[4];
+    if (sscanf(value, "%d:%d:%d:%d", &v[0], &v[1], &v[2], &v[3]) != 4) {
+        fprintf(stderr, "--crop: not L:T:R:B: %s\n", value);
+        return false;
+    }
+    if (v[0] < 0 || v[1] < 0 || v[2] < 0 || v[3] < 0 ||
+        v[0] + v[2] >= CRYS_PIC_W || v[1] + v[3] >= CRYS_PIC_H) {
+        fprintf(stderr, "--crop: %s leaves no picture\n", value);
+        return false;
+    }
+    s_crop_l = v[0]; s_crop_t = v[1]; s_crop_r = v[2]; s_crop_b = v[3];
+    return true;
+}
 
 static bool crys_option(void *ctx, const char *name, const char *value)
 {
@@ -310,12 +497,51 @@ static bool crys_option(void *ctx, const char *name, const char *value)
         if (crys_rec_active()) crys_rec_close(); /* a second one replaces the first */
         return crys_rec_start(value);
     }
+    if (!strcmp(name, "--crop")) {
+        /* The host applies options after the mods activate, so this is the
+         * documented override rather than a second, competing switch. */
+        if (!crys_crop_parse(value)) return false;
+        fprintf(stderr, "crys: overscan crop %d:%d:%d:%d -> %dx%d\n",
+                s_crop_l, s_crop_t, s_crop_r, s_crop_b,
+                CRYS_PIC_W - s_crop_l - s_crop_r, CRYS_PIC_H - s_crop_t - s_crop_b);
+        return true;
+    }
     return false;
+}
+
+/* ------------------------------------------------------------------ *
+ * The overscan crop as a mod feature
+ * ------------------------------------------------------------------ */
+
+/* Both ids come from mods/packages/crystalis.overscan-crop/1.0.0/manifest.toml
+ * and must be changed together with it. */
+#define CRYS_PKG   "crystalis.overscan-crop"
+#define CRYS_FEAT  "crop-overscan"
+
+/* Runs before the active plugins, on every activation pass: the stock picture,
+ * whatever the selection says. Then the plugin turns it on if it was chosen. */
+static void crys_crop_reset(void)
+{
+    s_crop_l = s_crop_t = s_crop_r = s_crop_b = 0;
+}
+
+static void crys_crop_enable(void)
+{
+    if (!nes_mod_feature_selected(CRYS_PKG, CRYS_FEAT)) return;
+    s_crop_l = CRYS_CROP_L;
+    s_crop_t = CRYS_CROP_T;
+    s_crop_r = CRYS_CROP_R;
+    s_crop_b = CRYS_CROP_B;
+    fprintf(stderr, "crys: overscan crop on, %dx%d (left %d top %d right %d bottom %d)\n",
+            CRYS_PIC_W - CRYS_CROP_L - CRYS_CROP_R,
+            CRYS_PIC_H - CRYS_CROP_T - CRYS_CROP_B,
+            CRYS_CROP_L, CRYS_CROP_T, CRYS_CROP_R, CRYS_CROP_B);
 }
 
 /* ------------------------------------------------------------------ */
 
 static const CycHostExtras CRYS_EXTRAS = {
+    .present = crys_present,
     .frame_begin = crys_frame_begin,
     .frame_end = crys_frame_end,
     .input = crys_input,
@@ -337,8 +563,10 @@ static void register_crys_mods(void) __attribute__((constructor));
 static void register_crys_mods(void)
 #endif
 {
-    /* No mod packages ship yet. The registration hook stays so the first real
-     * one is a two-line addition rather than a restructuring -- but an empty
-     * registration is not an error, so do not invent one to fill it. */
-    (void)register_crys_mods;
+    /* The reset callback runs before the active plugins, so disabling the
+     * feature reliably restores the stock picture on every launch -- the
+     * reason the runtime has both hooks. Nothing else is registered because
+     * this is the only package that ships. */
+    nes_mod_register_reset_callback(crys_crop_reset);
+    nes_mod_register_activation_plugin("crystalis.overscan-crop", crys_crop_enable);
 }

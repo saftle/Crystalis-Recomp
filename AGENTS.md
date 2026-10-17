@@ -40,7 +40,7 @@ Build: `./build_and_run.sh` (windowed) or pass host flags (`--frames`, `--input`
 | Boots and runs | Yes. Intro sequence, `CRYSTALIS` title screen, `START / CONTINUE` menu by frame 2500 |
 | Cycles/frame | ~29,779.7 against an NTSC model value of 29,780.5 |
 | Native coverage | **100%** at boot and in gameplay — **10,307** seed roots across 21 banks; 0 interpreted ROM cycles at boot, 3 and 6 on the two playthroughs (§3) |
-| Mods | **None** — and research says none are possible (§ "Display mods") |
+| Mods | **One** — `crystalis.overscan-crop`, off by default (§ "Display mods") |
 | Engine patches | **None** |
 | Verified against an oracle | **MesenCE — 60-frame boot AND two played sessions (2,895 and 14,434 frames)**, the second covering a shop, a save, a death and a restart. Picture median 15 px differing over 1,085 gameplay frames; CIRAM byte-exact on 77.8%. Byte state diverges progressively in both, every class understood and none visible (§ "Co-simulation") |
 
@@ -71,7 +71,7 @@ over as fact about Crystalis. Its `tools/` are worth porting on demand; see
 - **File size**: 393,232 bytes (16-byte header + 393,216 data)
 
 ### Key References
-- **`docs/research.md`** — ROM specs and the header-bit trap (§1), the first run and its measurements (§2), native coverage and the hook-site consequence (§3, §3.1), display mods and why nothing can be built from this nametable (§4), co-simulation against MesenCE (§5), the played sessions (§6, §10), battery saves (§7), sprites (§8), MMC3 scanline IRQ (§9), the `--ram-init` dependence (§11), published TASes and why none replay here (§12), what is not yet measured (§13), tooling traps (§14), open questions about this cart (§15)
+- **`docs/research.md`** — ROM specs and the header-bit trap (§1), the first run and its measurements (§2), native coverage and the hook-site consequence (§3, §3.1), display mods: the overscan crop that ships and why a fixed rectangle cuts real art (§4), co-simulation against MesenCE (§5), the played sessions (§6, §10), battery saves (§7), sprites (§8), MMC3 scanline IRQ (§9), the `--ram-init` dependence (§11), published TASes and why none replay here (§12), what is not yet measured (§13), tooling traps (§14), open questions about this cart (§15)
 - **`docs/plan.md`** — the open-items list, in priority order, each with what would close it
 - **`README.md`** — quick start, headless flags, and "Notes from the trenches"
 - **RetroPortingToolKit Docs**: https://github.com/RetroPortingToolKit/RetroPortingToolkit.com/tree/main/data/docs
@@ -117,7 +117,7 @@ Three options (`setup.sh` tries, in order: existing binary → clone and build �
 ## Running
 
 ```bash
-./build-cycle/nes_game "roms/Crystalis (USA, Europe).nes" [--frames N] [--input schedule] [--shot-every N --screenshot shot.png] [--mem-frame N --mem-out mem.txt] [--miss-log seeds.txt] [--align 0-3] [--save-file FILE] [--frame-log-at mesen --frame-log frames.bin]
+./build-cycle/nes_game "roms/Crystalis (USA, Europe).nes" [--frames N] [--input schedule] [--shot-every N --screenshot shot.png] [--present-out p.png --present-every N] [--crop N] [--mods-root DIR] [--mem-frame N --mem-out mem.txt] [--miss-log seeds.txt] [--align 0-3] [--save-file FILE] [--frame-log-at mesen --frame-log frames.bin]
 ```
 
 - **Interactive**: bare run — window opens, keyboard/gamepad input works
@@ -327,11 +327,38 @@ finding as fact about this ROM.
 
 ## Display mods
 
-**None ship, and nothing can be built from this cartridge's nametable.** The
-horizontal world is 256 columns and `$2400` aliases `$2000`, so a margin has no
-real content to draw, and the PPU always generates exactly 256×240 so there is no
-overscan to reveal. `docs/research.md` §4 is the record; `docs/plan.md` 6 is the
-one open route.
+**An overscan crop ships** (`crystalis.overscan-crop`, feature `crop-overscan`,
+off by default). **Nothing can show this cartridge more**: the horizontal world is
+256 columns, `$2400` aliases `$2000`, and the PPU always generates exactly 256×240.
+`docs/research.md` §4 is the record; `docs/plan.md` 6 is the one open route.
+
+### "Cannot show more" and "crop" are different questions
+
+A crop **removes** pixels; it does not reveal them. Never settle a crop feature by
+the fact that nothing lies outside 256×240 — that fact kills every *reveal*, and
+a crop invents nothing. What emulator videos actually show is a crop.
+
+**Find the crop with "where does the game draw?", never with "is this edge
+blank?".** Blankness is the wrong question on this cartridge and the wrong answer
+was measured: the bands outside the game's box are tiled **art**, and the left
+band is a cream bar on a town screen but flat backdrop on a dungeon screen, so a
+flatness test reports a different margin per screen and the minimum over all of
+them is **0** — a crop that does nothing.
+
+**Anchor on something the game draws identically on every screen.** Crystalis's
+status bar is a bordered box whose blue field is `x=12..251` inside a 4 px border,
+so the box's outer edge is `x=8..255` and its bottom border ends at `y=225`. That
+fixes left=8, right=0 and bottom=14 at once, and the top (4) is the depth of the
+repeating leftover band above the game's own art. **248×222, asymmetric on
+purpose** — MesenCE's own 8/8/8/8 removes a band that is 57.4% drawn art here, and
+the right margin does not exist at all: the box closes on the last column.
+
+`tools/overscan_crop.py margin` re-derives left, right and bottom from frames.
+
+**A crop is presentation and must stay that way.** Prove it: `--frame-log` with
+the crop on and off is byte-identical, and `--screenshot` stays 256×240 with the
+crop on because that is the co-simulation path. `present` is the whole hook and
+touches no guest state.
 
 ### Measure a cartridge's world extent this way, and no other
 
@@ -366,6 +393,15 @@ crys: horizontal nametable pages $2000 vs $2400 differ in 0 of 1024 bytes   <- A
 4. **A mod only earns its place once item 0 exists.** Before the oracle
    comparison, a display feature is being tuned against a build nobody has
    checked.
+
+### Never compare a cropped picture against an uncropped oracle
+
+MesenCE's `getScreenBuffer()` **deliberately ignores the overscan setting** —
+`LuaApi::GetRenderedFrame` calls `SendFrame(..., enableOverscan=false)` while
+`VideoDecoder::DecodeFrame` passes `true`. So `getScreenSize()` stays 256×240 at
+every setting and `emu.takeScreenshot()` is the only Lua route to the crop;
+`getDrawSurfaceSize()` reports the geometry. Compare like with like: both sides
+cropped, or neither.
 
 ## Recording a played session
 
@@ -789,8 +825,9 @@ the third-and-a-halfth of that list.
 |------|---------|
 | `CMakeLists.txt` | Game project (root). Wraps the submodule's `runner/cyc/project.cmake` and adds `CXX` + `MODS` + `GAME_ID` + `HOST_EXTRAS`, which that file cannot express |
 | `src/game.toml` | Recompiler config. Currently the display `name` only, with a comment recording why every other key is absent |
-| `src/crys_host_extras.c` | **The only game-specific C in the tree.** The `--record-input` recorder and the scroll diagnostic |
-| `mods/packages/` | Empty. The directory and the build's preload copy are kept so the first real package needs no restructuring |
+| `src/crys_host_extras.c` | **The only game-specific C in the tree.** The overscan crop (`present`), the `--record-input` recorder, the scroll diagnostic |
+| `mods/packages/crystalis.overscan-crop/1.0.0/` | The overscan crop package. Feature `crop-overscan`, `default_enabled = false`, no options — the 248×222 rectangle is measured, not a preference |
+| `tools/overscan_crop.py` | Locates the box the game draws inside and reports the crop; also compares two frames through one. The record behind § "Display mods" |
 | `tools/play_record.sh` | Play in a window, record the session as a replayable vector |
 | `roms/Crystalis (USA, Europe).nes` | The ROM (gitignored). Payload CRC32 `bbe393db`, SHA-1 `b96979921e09a1037a3de17d86f88a119d1a495a` |
 | `docs/research.md` | Measurements, each with the command that produced it |

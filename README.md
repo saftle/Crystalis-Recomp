@@ -123,7 +123,12 @@ accurate hardware timing.
   Seeding from a boot is not enough — boot-only roots and the playthrough's
   overlapped by exactly one address.
   [`docs/research.md` §3](docs/research.md).
-- **No display mods.** None ship for this cart. What is and is not possible is in
+- **One display mod: an overscan crop.** `crystalis.overscan-crop` is off by
+  default and presents the game's own 248×222 rectangle of the picture instead of
+  all 256×240 — what an emulator's overscan removal does. Nothing can show this
+  cart *more*: the world is 256 columns wide and the PPU always generates 256×240.
+  The rectangle is asymmetric because the right margin does not exist — the
+  game's box closes on the last column. What is and is not possible is in
   [`docs/research.md` §4](docs/research.md); what is still open is in
   [`docs/plan.md`](docs/plan.md).
 
@@ -207,8 +212,10 @@ Crystalis Recomp/
 |---|---|
 | `--frames N` `--input FILE` `--screenshot PATH` | imply headless |
 | `--ram-init zeros` | **pass this on every comparison run.** Pattern RAM otherwise, and two runs are not comparable |
-| `--shot-every N --screenshot PATH` | the machine's native 256×240 frame |
-| `--present-out PATH --present-every N` | writes what the **window** would show — the only path that can ever exercise a presentation mod |
+| `--shot-every N --screenshot PATH` | the machine's native 256×240 frame — **always 256×240, even with the overscan crop on**, because this is the co-simulation path |
+| `--present-out PATH --present-every N` | writes what the **window** would show, crop included — the only path that can ever exercise a presentation mod |
+| `--crop WHAT` | `L:T:R:B` pixels, `game` for this cartridge's rectangle, or `off`; overrides the mod selection |
+| `--mods-root DIR` | the mod catalog. **A headless run reads no mods without it**, so a feature enabled in `state.toml` silently stays off |
 | `--frame-log-at mesen --frame-log FILE` | per-frame state snapshots (RAM, CIRAM, palette, OAM, picture indices) for co-simulation |
 | `--mem-frame N --mem-out FILE` | memory dump at a frame |
 | `--miss-log FILE` | lists ROM addresses that ran on the interpreter, as `4k:<bank>:<addr> <count>` — the input to `src/cycle_seeds.txt` |
