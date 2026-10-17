@@ -1296,11 +1296,14 @@ compared byte-for-byte without assembling it. Against our ROM:
 
 ### 12.4 Decoding `.fm2`, and what happens when you replay one
 
-Worth recording, because the format is easy to misread:
+The format is owned by **`tools/tas/fm2_to_tas.py`**, which already encodes all of
+this — use it rather than re-deriving. The two things that are easy to misread,
+both confirmed independently here:
 
-- each frame is one line `|powerflag|port0|port1|port2|port3|` — **the first
-  field is a power-cycle flag, not a frame counter**. Frame number = line index.
-  1997M has 146,667 lines and exactly one power cycle, at line 21,674.
+- each frame is one line `|commands|P1|P2|...|` — **the first field is a
+  bitmask of power/reset commands, not a frame counter**. Frame number = line
+  index. 1997M has 146,667 lines and exactly one power cycle, at record 21,674
+  (the tool flags it).
 - the port field is an **8-character bit string, MSB-first**, not hex. Each
   character occupies exactly one index (verified: no character appears at two
   indices):
@@ -1310,14 +1313,19 @@ Worth recording, because the format is easy to misread:
   | char | `R` | `L` | `D` | `U` | `T` | `S` | `B` | `A` |
   | bit | 7 | 6 | 5 | 4 | 3 | 2 | 1 | 0 |
 
-  `T` is Start because `S` is taken by Select. This is exactly our `mask_map`.
+  `T` is Start because `S` is taken by Select. This is exactly our `mask_map`,
+  which is why the conversion is lossless: the committed tool's 46,651 state
+  changes are **identical, line for line**, to a hand-written parse of the same
+  file.
 
-Converted (146,667 frames, 46,651 state changes) and replayed on our build:
+Replayed on our build — the `.fm2` is third-party and is **not** in this repo, so
+it has to be fetched first (§12.6):
 
 ```bash
-./build-cycle/nes_game "roms/Crystalis (USA, Europe).nes" --frames 6000 \
-    --input /tmp/crystas/1997M.input --ram-init zeros \
-    --shot-every 250 --screenshot tmp/tas1997/s_%05d.png
+venv/bin/python3 tools/tas/fm2_to_tas.py \
+    /path/to/Crystalis-TheAxeMan.fm2 tmp/tas1997/1997M.tas.json
+venv/bin/python3 tools/tas/run_tas.py --tas tmp/tas1997/1997M.tas.json \
+    --frames 6000 --out tmp/tas1997/run --skip-meson --shot-stride 250
 ```
 
 **The game plays the attract loop** — title (2250) → story intro (2500–3750) →
@@ -1348,10 +1356,11 @@ seeds are *instruction addresses* under the cycle backend's own bank numbering,
 which differs from the file's 16 KB PRG bank numbering, and mapping one to the
 other is the documented trap in AGENTS.md. That mapping is unresolved.
 
-### 12.6 Provenance
+### 12.6 Provenance, and why the files are not here
 
-Retrieved 2026-10-17, kept in `/tmp/crystas/` and **not committed** — these are
-other people's work product and not ours to redistribute:
+Retrieved 2026-10-17. **Not committed** — these are other people's work product
+and not ours to redistribute. Nothing below lives in this repository, and no
+command in §12.4 depends on a path that only existed on one machine:
 
 ```
 d7ad1f2876abcc809884a5147757b6acddec3ba59ea2b94669fe587507bbc14e  Crystalis-TheAxeMan.fm2
@@ -1359,8 +1368,10 @@ d7ad1f2876abcc809884a5147757b6acddec3ba59ea2b94669fe587507bbc14e  Crystalis-TheA
 efcec3ccb526ef076a32f8fec9e35420ab9d87904d6d02c63b8a595f30db7cac  crystalis.cdl
 ```
 
-Sources: <https://tasvideos.org/207G>, submissions `3463S` / `1184S` / `629S`,
-author's mirror `github.com/TheAxeMan301/crystalis-tas`, disassembly
+Fetch from the cited pages and **check the hash** — that is what makes these
+measurements checkable without the files. Sources: <https://tasvideos.org/207G>,
+submission `3463S` → <https://tasvideos.org/1997M>, author's mirror
+`github.com/TheAxeMan301/crystalis-tas`, disassembly
 `github.com/crystalisdisassembly`. No license file accompanies the movie files;
 they are cited and linked, never re-hosted.
 

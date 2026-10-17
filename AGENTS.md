@@ -141,7 +141,13 @@ Three options (`setup.sh` tries, in order: existing binary → clone and build �
   what it was before you do.
 - **`tmp/` is scratch, so anything a reproduction depends on does not live there**:
   input schedules and vectors go in `tas/vectors/`, analysis scripts that back a
-  research.md claim go in `tools/`.
+  research.md claim go in `tools/`. A `--frames`-style command pasted into
+  research.md must name only paths that exist in a fresh clone — never `/tmp/…`,
+  which is machine-local and gets cleaned. **This includes an absolute path to a
+  third-party download**: those files are cited by URL **and sha256**, never
+  committed, and the claim stands on the numbers in the text plus the committed
+  tooling that derives them. Before writing a command into research.md, ask
+  whether it could be pasted into a clean checkout and run.
 
 ### The cheap invariant check on every run
 
