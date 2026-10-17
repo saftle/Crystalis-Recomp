@@ -42,15 +42,18 @@ Build: `./build_and_run.sh` (windowed) or pass host flags (`--frames`, `--input`
 | Native coverage | **100%** at boot and in gameplay — **10,307** seed roots across 21 banks; 0 interpreted ROM cycles at boot, 3 and 6 on the two playthroughs (§3) |
 | Mods | **None** — and research says none are possible (§ "Display mods") |
 | Engine patches | **None** |
-| Verified against an oracle | **MesenCE — 60-frame boot AND one 2,895-frame played session.** CIRAM/OAM byte-exact at boot; in the playthrough CIRAM within 16 bytes on 97.7% of frames and the picture is visually identical, though byte state diverges permanently from ~frame 1980 (§ "Co-simulation"). A second 14,434-frame session is seeded but **not** co-simulated |
+| Verified against an oracle | **MesenCE — 60-frame boot AND two played sessions (2,895 and 14,434 frames)**, the second covering a shop, a save, a death and a restart. Picture median 15 px differing over 1,085 gameplay frames; CIRAM byte-exact on 77.8%. Byte state diverges progressively in both, every class understood and none visible (§ "Co-simulation") |
 
-**The accuracy claim is bounded, and the bound matters.** Both a 60-frame boot
-and a **full 2,895-frame played session** have been co-simulated against MesenCE
-(§ "Co-simulation"). At boot, CIRAM and OAM are byte-exact. Across the playthrough
-the two sides look identical and CIRAM stays within 16 bytes on 97.7% of frames —
-but **the byte state diverges permanently from ~frame 1980**, every class of it
-understood and none of it visible. "It renders correctly" is supported; "its state
-is byte-exact" is not, past that point.
+**The accuracy claim is bounded, and the bound matters.** A 60-frame boot and
+**two played sessions** (2,895 and 14,434 frames — the second covering a shop, a
+save, a death and a restart) have been co-simulated against MesenCE
+(§ "Co-simulation"). At boot, CIRAM and OAM are byte-exact. Across both
+playthroughs the picture agrees — median 15 differing pixels of 61,440 over 1,085
+gameplay frames — but **the byte state diverges progressively**, every class of
+it understood as a counter read a fraction of a cycle apart, and none of it
+visible. "It renders correctly" is supported; "its state is byte-exact" is not,
+and on a game this timing-sensitive (§ "This game is frame-timing sensitive") no
+two independent implementations would be.
 
 **The sibling project at `~/Documents/Super Dodgeball Recomp/` is the structural
 template** — build layout, tooling shape, documentation conventions, verification

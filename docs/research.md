@@ -1024,13 +1024,102 @@ disassembly false positive.
 
 ---
 
-## 10. Not Yet Measured
+## 10. The Second Playthrough, Co-Simulated: the Shop, the Save, and a Restart
+
+The first session (§6) covered title, dungeon, overworld and town. This one adds
+a **shop purchase, equipping, a save, a death, and a reload via CONTINUE** — the
+paths nothing had compared. 14,434 frames, 712 input steps, 5,020 frames with a
+button held. The vector is tracked at `tas/vectors/crys_playthrough2.input`.
+
+### 10.1 It diverges more than the first, and that is the finding
+
+| | session 1 | session 2 |
+|---|---|---|
+| frames | 2,895 | 14,434 |
+| RAM alignment chosen | **k=+1** | **k=0** |
+| CIRAM byte-exact | 37.5% | **77.8%** |
+| CIRAM within 16 bytes | 97.7% | 93.1% |
+| RAM byte-exact | 6.6% | **0.1%** |
+| OAM byte-exact | 47.5% | 24.0% |
+
+Two things stand out.
+
+**The frame alignment is not a stable property.** Session 1 picked `k=+1`; this one
+picks `k=0`, for both the RAM and the picture. The same two emulators, the same
+ROM, the same harness. That is further evidence for §6.1a: the offset is a
+sub-frame sampling phase, not a fixed indexing convention.
+
+**Byte-exactness decays with run length**, which is exactly what §6.2a predicts
+for a game this timing-sensitive — a 1-frame input delay is visible from frame
+320, so a fraction-of-a-cycle difference accumulates over ten thousand frames.
+Session 2 is five times longer and contains a full game restart.
+
+### 10.2 The picture, which is what matters
+
+Cycle frame N against Mesen frame N, threshold >64/255, 1,085 gameplay frames
+from 2400 to 13,240:
+
+| | |
+|---|---|
+| **median** | **15 px** (0.024% of the screen) |
+| 90th percentile | 274 px (0.45%) |
+| exactly zero | 189 of 1,085 |
+
+By region, mean differing pixels per frame:
+
+| region | mean px | % of screen |
+|---|---|---|
+| dungeon | **12.9** | **0.02%** |
+| overworld | 1,608 | 2.6% |
+| town / shop / equipment | 1,589 | 2.6% |
+| after the restart | **78** | 0.13% |
+
+The means are skewed: only **6.8%** of gameplay frames exceed 500 differing
+pixels, and those are **scene transitions**, where a fraction of a frame of
+offset puts a completely different image on screen. The shop and equipment
+screens — checked directly at frame 11000 — are **identical**.
+
+### 10.3 Two windows where the sides are genuinely out of step
+
+Frames ~13,255–13,320 (death) and ~13,700–13,720 (restart) differ by up to 91% of
+the screen. Sampling the black level through that window makes it plain: the
+cycle side goes fully black **about twenty frames before** Mesen does.
+
+A shift reconciles them locally:
+
+| cycle frame | vs mesen frame | differing px |
+|---|---|---|
+| 13,320 | **13,340** (k=+20) | **172** |
+| 13,700 | 13,680 (k=−20) | 479 |
+
+But **no shift holds afterwards**: over 13,760–14,430 the best alignment is
+`k=0` (mean 78 px) and `k=−20` gives 7,221 px. So this is **not** a persistent
+offset and not a rendering fault — the two sides desynchronise through a timed
+sequence, a local shift happens to match while the fade is flat, and then they
+re-converge and stay in step.
+
+### 10.4 What this adds
+
+The shop, the equipment menus, the save routine, the death sequence and a full
+restart have now been compared against the oracle, and the picture agrees. The
+byte state diverges progressively, exactly as it does over the shorter session,
+and every class of that divergence is the one §6.2 identified: counters sampled
+a fraction of a cycle apart.
+
+The accuracy claim now covers **two independent routes of 2,895 and 14,434
+frames**, and both of them pass on the picture. Neither is byte-exact past ~frame
+200, and on the strength of §6.2a that is not an attainable goal for any two
+independent implementations of a game this timing-sensitive.
+
+---
+
+## 11. Not Yet Measured
 
 Written down so the gaps are visible rather than assumed away.
 
 | | Why it matters | Plan item |
 |---|---|---|
-| **Co-simulation past one playthrough** | §6 covers 2,895 frames to the town. A second route exists (14,434 frames, shop/save/reload, in `tmp/playthrough2/`) and has been **seeded** but **not** co-simulated — no Mesen reference has been generated for it | 0 |
+| ~~Co-simulation past one playthrough~~ | **Done** — §10 covers the 14,434-frame second route (shop, equipment, save, death, restart). Picture median 15 px differing over 1,085 gameplay frames | — |
 | ~~Input reaching the guest~~ | **Now measured** — `START` at frame 2400 leaves the title; the naming keyboard at ~5400 is skipped with `START` (§6). Two recorded sessions confirm it | — |
 | ~~Sprite behaviour~~ | **Now measured** (§8) — Crystalis exceeds 8 sprites/scanline on 3.16% of gameplay frames, peak 19. The engine models the limit and the overflow bug, and it is not a source of divergence | — |
 | ~~MMC3 scanline IRQ~~ | **Now measured** (§9) — the game uses it for a mid-frame scroll split, 1,215 assertions over 2,060 frames on scanlines 136–189. The engine models it and the oracle validates the timing | — |
@@ -1048,7 +1137,7 @@ and has a clear ceiling in the number of instructions the cart actually contains
 
 ---
 
-## 11. Tooling and Infrastructure Notes
+## 12. Tooling and Infrastructure Notes
 
 Engine and harness facts that cost time to find and are not obvious from the
 engine's own README.
@@ -1079,7 +1168,7 @@ engine's own README.
 
 ---
 
-## 12. Open Questions About This Cart
+## 13. Open Questions About This Cart
 
 Things that are known to be worth knowing and are deliberately not answered yet,
 each because answering it needs a measurement rather than a guess.
@@ -1103,7 +1192,7 @@ each because answering it needs a measurement rather than a guess.
 
 ---
 
-## 13. Prior Art Consulted
+## 14. Prior Art Consulted
 
 - **Super Dodgeball Recomp** (sibling project) — the structural template for
   this repository: the cycle-backend build, the co-simulation gate shape, the

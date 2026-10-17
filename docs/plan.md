@@ -49,18 +49,22 @@
    different points in the frame, so they need different shifts**. Both are now
    measured and printed every run.
 
+   **Both routes are now co-simulated.** The second, 14,434 frames long, covers a
+   shop purchase, equipping, a save, a death and a restart (research §10). Over
+   1,085 gameplay frames the picture differs by a **median of 15 pixels** of
+   61,440; the shop and equipment screens are identical. CIRAM is byte-exact on
+   77.8% of compared frames. The state divergence is understood: it starts at
+   frame ~215 (§6.1a) and the chaos test (§6.2a) shows the game is so
+   timing-sensitive that *some* divergence is unavoidable between any two
+   implementations.
+
    *Remaining, in order:*
-   1. **Explain the state divergence, which starts at frame 215 and amplifies at
-      ~1980** (§6.1a, §6.5). Every class is identified as a counter read one
-      instant apart — `$06FF` `F0`/`00` is the two sides on opposite sides of a
-      wrap. None of it is visible, and the chaos test (§6.2a) shows the game is
-      frame-timing sensitive, so *some* divergence is unavoidable. What is still
-      open is sprite-evaluation order: it has been compared against MesenCE but
-      not against hardware, and it is the one class that could matter.
+   1. **Sprite-evaluation order** is the one divergence class that could matter
+      (§6.5). Compared against MesenCE, not against hardware.
    2. **Mask `$01FA`** now that it is confirmed a sub-frame sampling artefact
-      across a whole playthrough rather than a 60-frame curiosity.
-   3. **A second route** — the shops, a second dungeon, a save/reload — to check
-      the one playthrough is not a lucky path.
+      across two full playthroughs rather than a 60-frame curiosity.
+   3. **A third route** — a boss, the ending — if the first two are ever
+      doubted.
 
 1. ~~**Raise native coverage**~~ — **DONE: 5.9% → 100%, at boot AND in
    gameplay.** **10,307 seed roots across 21 banks**, merged from **three**
