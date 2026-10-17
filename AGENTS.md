@@ -71,7 +71,7 @@ over as fact about Crystalis. Its `tools/` are worth porting on demand; see
 - **File size**: 393,232 bytes (16-byte header + 393,216 data)
 
 ### Key References
-- **`docs/research.md`** — ROM specs and the header-bit trap (§1), the first run and its measurements (§2), native coverage and the hook-site consequence (§2.1, §3), what is not yet measured (§4), tooling traps (§5), open questions about this cart (§6)
+- **`docs/research.md`** — ROM specs and the header-bit trap (§1), the first run and its measurements (§2), native coverage and the hook-site consequence (§3, §3.1), display mods and why nothing can be built from this nametable (§4), co-simulation against MesenCE (§5), the played sessions (§6, §10), battery saves (§7), sprites (§8), MMC3 scanline IRQ (§9), the `--ram-init` dependence (§11), published TASes and why none replay here (§12), what is not yet measured (§13), tooling traps (§14), open questions about this cart (§15)
 - **`docs/plan.md`** — the open-items list, in priority order, each with what would close it
 - **`README.md`** — quick start, headless flags, and "Notes from the trenches"
 - **RetroPortingToolKit Docs**: https://github.com/RetroPortingToolKit/RetroPortingToolkit.com/tree/main/data/docs

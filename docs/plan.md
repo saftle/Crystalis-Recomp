@@ -78,7 +78,18 @@
       `run_tas.py` hardcodes `--ram-init zeros`, so a **third-party** TAS replays
       only if it was recorded under one of the three modes `--ram-init` accepts
       (research §11). Our own vectors are unaffected — both were recorded with
-      `zeros`. Only worth doing if a published TAS is actually wanted.
+      `zeros`. **Measured and now better-founded than when this was written:**
+      the three published 100% TASes all need FCEUX's `0000FFFF` power-on fill,
+      which *neither* side of the harness can express, and all three target a
+      different ROM dump — research §12. So closing this needs an arbitrary-WRAM
+      path on the cycle side *and* a MesenCE change, and only buys third-party
+      compatibility. **Not recommended** unless a published TAS is a goal.
+   3. **Seed coverage vs. a full route.** A full TAS's Mesen CDL touches **16 of
+      16 PRG banks and 90.8% of the payload** (research §12.5). Comparing that
+      against `src/cycle_seeds.txt` is blocked on mapping the cycle backend's
+      4 KB bank ids to the ROM file's 16 KB PRG banks — the documented trap in
+      AGENTS.md. Cheapest closure is an engine-side dump of
+      `(bank, addr) -> file offset`.
 
 1. ~~**Raise native coverage**~~ — **DONE: 5.9% → 100%, at boot AND in
    gameplay.** **10,307 seed roots across 21 banks**, merged from **three**

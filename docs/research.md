@@ -1223,7 +1223,153 @@ and why the co-simulation matches.
 
 ---
 
-## 12. Not Yet Measured
+## 12. Published Full-Playthrough TASes Exist — and None of Them Are Replayable Here
+
+§11 asks whether a published TAS could be used. It exists; three of them, all on
+TASVideos submission `207G`, all genuine NES, all **100% (baseline, to the
+ending)**. None is usable as a co-simulation vector against this project, for
+three independent reasons. The movie files stay in `/tmp` — third-party, not
+redistributable — so the URLs and hashes are recorded here instead.
+
+| | frames | author | format | emulator | published |
+|---|---|---|---|---|---|
+| [1997M](https://tasvideos.org/1997M) | 146,667 | TheAxeMan | `.fm2` | FCEUX 2.1.5 | 2012-03-20 |
+| [1322M](https://tasvideos.org/1322M) | 189,868 | tmont | `.fcm` | FCEU 0.98.16 | 2009-07-18 |
+| [348M](https://tasvideos.org/348M) | 157,115 | TheAxeMan | `.fcm` | FCEU 0.98.12 | 2005-05-26 |
+
+All three target `Crystalis (U) [!]` (No-Intro, payload CRC32 `1335CB05`).
+
+### 12.1 Not one of them carries an initial RAM state
+
+1997M's `.fm2` header, dumped directly — every RAM-related key is **absent**:
+
+```
+version 3 / emuVersion 21040 / rerecordCount 425853 / romFilename "Crystalis (U)"
+romChecksum base64:3aNAJZZqI66FTXlHoxd/Vw== / guid 6BA6B21E-... / port0 1 / FDS 0
+ABSENT: RAMInitOption, RAMInitSeed, saveram, savestate
+```
+
+The `.fcm` files are different — they wrap an FCEUX `FCS` savestate, and that
+savestate's `SFCPU` chunk carries 2048 bytes of WRAM. Both were extracted:
+
+- **1322M**: `00 00 00 00 FF FF FF FF` repeated 256× (1024 zeros, 1024 `$FF`),
+  `PC=0000 A=00 P=00 X=00 Y=00 S=00`. This is FCEUX's *default* power-on fill
+  (`FCEU_MemoryRand`, `RAMInitOption 0`: `v = (x&4) ? 0xFF : 0x00`), so it carries
+  no information beyond "FCEUX's default".
+- **348M**: `PC=$C900 P=22 X=$FF Y=02 S=$FF`, 933 non-zero bytes, 93 distinct
+  values — a **mid-game** state. 348M is not replayable from power-on at all.
+
+Note also that FCEUX's own `convert_fcm` **discards** the savestate, so converting
+`.fcm` → `.fm2` destroys the initial RAM.
+
+### 12.2 Neither side of this harness can express that RAM
+
+| | available values |
+|---|---|
+| `nes_game --ram-init` | `zeros`, `ones`, `pattern` |
+| MesenCE `Nes.RamPowerOnState` | `Random`, `AllZeros`, `AllOnes` |
+
+FCEUX's `0000FFFF` pattern is in neither set. Injecting it would need a new
+engine capability (an arbitrary WRAM image, most plausibly via a frame-0
+savestate) on the cycle side **and** a MesenCE change, because its enum has no
+such member.
+
+### 12.3 Our ROM is a different dump, and the difference is localised
+
+Payload CRC32 `BBE393DB` (ours) vs `1335CB05` (the TAS ROM). The
+`crystalisdisassembly` repository publishes a partial disassembly (PRG banks
+`$0`–`$4`, `$F`, CHR bank 0) whose header is iNES **1.0**, so it is very likely
+from the retail dump — though it never says. Its `.byte` blocks carry explicit
+`Offset` markers and a `CDL Confirmed` / `CDL Unknown` distinction, so it can be
+compared byte-for-byte without assembling it. Against our ROM:
+
+| region | traced bytes | matching | |
+|---|---|---|---|
+| PRG `$0`–`$4` | 81,920 | **81,920** | **100.00%** |
+| PRG `$F` | 3,553 | 2,964 | 83.42% (first diff at region `0x0864`) |
+| CHR bank 0 | 4,043 | 260 | 6.43% |
+
+**83,138 of 89,516 traced bytes (92.86%) match.** So the two dumps share the
+80 KB of map/screen data exactly, differ slightly in the main code bank, and
+**differ in CHR** — checked against all 16 CHR banks, whose best alignment scores
+16.25% (bank `$7`), i.e. noise. Different tiles, same game logic.
+
+### 12.4 Decoding `.fm2`, and what happens when you replay one
+
+Worth recording, because the format is easy to misread:
+
+- each frame is one line `|powerflag|port0|port1|port2|port3|` — **the first
+  field is a power-cycle flag, not a frame counter**. Frame number = line index.
+  1997M has 146,667 lines and exactly one power cycle, at line 21,674.
+- the port field is an **8-character bit string, MSB-first**, not hex. Each
+  character occupies exactly one index (verified: no character appears at two
+  indices):
+
+  | index | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
+  |---|---|---|---|---|---|---|---|---|
+  | char | `R` | `L` | `D` | `U` | `T` | `S` | `B` | `A` |
+  | bit | 7 | 6 | 5 | 4 | 3 | 2 | 1 | 0 |
+
+  `T` is Start because `S` is taken by Select. This is exactly our `mask_map`.
+
+Converted (146,667 frames, 46,651 state changes) and replayed on our build:
+
+```bash
+./build-cycle/nes_game "roms/Crystalis (USA, Europe).nes" --frames 6000 \
+    --input /tmp/crystas/1997M.input --ram-init zeros \
+    --shot-every 250 --screenshot tmp/tas1997/s_%05d.png
+```
+
+**The game plays the attract loop** — title (2250) → story intro (2500–3750) →
+title again (4500) → intro again (5000) — because 1997M's first START is at frame
+**217** while our title screen does not appear until ~2250. The two timelines do
+not line up at offset 0.
+
+Correlating the movie's per-frame button stream against our recorded playthrough
+to hunt for a constant shift found nothing (13.8% agreement, flat across every
+offset), but that is **not evidence either way**: they are two different routes,
+so there is no shared signal to align on. **Whether some constant shift makes a
+TAS track this ROM was not determined** — that needs a search over shifts, and
+§12.2 blocks it anyway.
+
+### 12.5 What the TAS *is* good for
+
+The repository also publishes a Mesen CDL, 393,216 bytes — one access-flag byte
+per payload byte. A single full playthrough touches:
+
+| | |
+|---|---|
+| PRG banks touched | **16 of 16** (75.8%–99.7% of each) |
+| whole payload touched | **357,208 of 393,216 = 90.8%** |
+
+That is a usable map of where a full route goes, and it is the one reason to keep
+these files. **It cannot yet be compared against `src/cycle_seeds.txt`**: our
+seeds are *instruction addresses* under the cycle backend's own bank numbering,
+which differs from the file's 16 KB PRG bank numbering, and mapping one to the
+other is the documented trap in AGENTS.md. That mapping is unresolved.
+
+### 12.6 Provenance
+
+Retrieved 2026-10-17, kept in `/tmp/crystas/` and **not committed** — these are
+other people's work product and not ours to redistribute:
+
+```
+d7ad1f2876abcc809884a5147757b6acddec3ba59ea2b94669fe587507bbc14e  Crystalis-TheAxeMan.fm2
+804b325979b0f589b8d0048bbeb630e4f5acc9d8819a265605fad8919dbbf31b  crystalis1-tmont.fcm
+efcec3ccb526ef076a32f8fec9e35420ab9d87904d6d02c63b8a595f30db7cac  crystalis.cdl
+```
+
+Sources: <https://tasvideos.org/207G>, submissions `3463S` / `1184S` / `629S`,
+author's mirror `github.com/TheAxeMan301/crystalis-tas`, disassembly
+`github.com/crystalisdisassembly`. No license file accompanies the movie files;
+they are cited and linked, never re-hosted.
+
+**Nothing in this project depends on them.** The two recorded playthroughs in
+`tas/vectors/` remain the reproducible ground truth.
+
+---
+
+## 13. Not Yet Measured
 
 Written down so the gaps are visible rather than assumed away.
 
@@ -1248,7 +1394,7 @@ cart actually contains.
 
 ---
 
-## 13. Tooling and Infrastructure Notes
+## 14. Tooling and Infrastructure Notes
 
 Engine and harness facts that cost time to find and are not obvious from the
 engine's own README.
@@ -1279,7 +1425,7 @@ engine's own README.
 
 ---
 
-## 14. Open Questions About This Cart
+## 15. Open Questions About This Cart
 
 Things that are known to be worth knowing and are deliberately not answered yet,
 each because answering it needs a measurement rather than a guess.
@@ -1303,7 +1449,7 @@ each because answering it needs a measurement rather than a guess.
 
 ---
 
-## 15. Prior Art Consulted
+## 16. Prior Art Consulted
 
 - **Super Dodgeball Recomp** (sibling project) — the structural template for
   this repository: the cycle-backend build, the co-simulation gate shape, the
