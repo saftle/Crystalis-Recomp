@@ -1124,16 +1124,16 @@ Written down so the gaps are visible rather than assumed away.
 | ~~Sprite behaviour~~ | **Now measured** (§8) — Crystalis exceeds 8 sprites/scanline on 3.16% of gameplay frames, peak 19. The engine models the limit and the overflow bug, and it is not a source of divergence | — |
 | ~~MMC3 scanline IRQ~~ | **Now measured** (§9) — the game uses it for a mid-frame scroll split, 1,215 assertions over 2,060 frames on scanlines 136–189. The engine models it and the oracle validates the timing | — |
 | ~~What block 2 holds~~ | **Mapped** — it is the player's map id and two coordinate words, destroyed by the game every cold boot by design (§7.5-7.7) | — |
-| **MMC3 IRQ (`$C000`/`$C001` latch)** | Whether the game drives the scanline counter at all is unmeasured. If it does, that is a timing path the engine models differently from a naive renderer | 4 |
-| **Sprite behaviour** | Nothing is known about this cart's sprites — not that it flickers, and not that it does not. The sibling spent a whole first phase on this for a *different* game; **measure, do not assume** | 5 |
 | **Whether a map exceeds 256 columns** | The one measurement that decides whether the SMB-style widescreen is possible at all. Cheap, and it needs a recorded playthrough | 6 |
 | blargg CPU suite on this engine | A statement about the engine, not about Crystalis. Protects a future submodule bump. **Ask before running** | 3 |
 
-Two that were on this list are now **measured**: co-simulation at boot (§5) and
-native coverage after seeding (§3). One is **settled rather than open**: whether
-the generated C can grow without bound — 1,811 roots took it from 252 KB to
-1.6 MB across 8 files, and the binary from 4.10 MB to 5.36 MB, which is affordable
-and has a clear ceiling in the number of instructions the cart actually contains.
+Five that were on this list are now **measured**: co-simulation (§5, §6, §10),
+native coverage after seeding (§3), input reaching the guest (§6), sprite
+behaviour (§8) and the MMC3 scanline IRQ (§9). One is **settled rather than
+open**: whether the generated C can grow without bound — 10,307 roots took it
+from 252 KB to 5.7 MB across 22 files, and the binary from 4.10 MB to 7.44 MB,
+which is affordable and has a clear ceiling in the number of instructions the
+cart actually contains.
 
 ---
 
