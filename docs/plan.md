@@ -58,13 +58,22 @@
    timing-sensitive that *some* divergence is unavoidable between any two
    implementations.
 
-   *Remaining, in order:*
-   1. **Sprite-evaluation order** is the one divergence class that could matter
-      (§6.5). Compared against MesenCE, not against hardware.
-   2. **Mask `$01FA`** now that it is confirmed a sub-frame sampling artefact
-      across two full playthroughs rather than a 60-frame curiosity.
-   3. **A third route** — a boss, the ending — if the first two are ever
-      doubted.
+   **Sprite-evaluation order is settled.** It was the one divergence class that
+   could have mattered. Restricted to the scanlines where more than eight sprites
+   overlap, and split by whether the two sides held the same OAM that frame: on
+   the 4 frames with identical OAM the overflowing scanlines are **pixel-identical
+   — zero pixels** (research §8.5). The engine advances `oam_addr` by 4 in OAM
+   index order and stops at eight, which is what hardware does. Where overflowing
+   lines *do* differ, the OAM contents differ too, so it is the state divergence
+   of §6.1a rather than the evaluator.
+
+   **`$01FA` is masked** in `diff_tas.py` with the evidence recorded alongside it,
+   so the 60-frame boot now reports **zero** RAM byte-differences at the correct
+   alignment instead of 14. Its neighbours and the other understood counters are
+   deliberately left unmasked so a real divergence cannot hide behind a label.
+
+   *Remaining:*
+   1. **A third route** — a boss, the ending — if the first two are ever doubted.
 
 1. ~~**Raise native coverage**~~ — **DONE: 5.9% → 100%, at boot AND in
    gameplay.** **10,307 seed roots across 21 banks**, merged from **three**

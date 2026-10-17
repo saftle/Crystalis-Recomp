@@ -948,8 +948,43 @@ scanline spread                     50,51,52,...61  with 4-14 px each
 
 811 pixels scattered over 140 scanlines, ~13 sprites' worth but **not** in blocks.
 That is the general state divergence of §6.1a showing through, not sprite
-overflow being handled differently. **Overflow is not a source of divergence
-here.**
+overflow being handled differently. §8.5 tests that directly rather than leaving
+it as an inference.
+
+### 8.5 Does the engine pick the SAME eight sprites? Yes — measured
+
+That was the last loose end on item 0, so it was measured rather than argued from
+the code. **Restrict both renderers to the scanlines where more than eight sprites
+overlap**, and split by whether the two sides held the same OAM that frame — if
+the sprite *contents* differ, a correct evaluator still picks a different eight.
+
+| | frames | overflowing lines pixel-identical | mean differing px per frame |
+|---|---|---|---|
+| **OAM identical** | 4 | **4 of 4 (100%)** | **0.0** |
+| OAM different | 87 | 2 of 87 (2.3%) | 308.4 |
+
+Four frames is a thin sample, so those four were re-measured two ways, to be sure
+the comparison was not flattering itself:
+
+| frame | overflowing lines | px differing **on those lines** | px differing on the **whole frame** | where the rest is |
+|---|---|---|---|---|
+| 1903 | 7 | **0** | 13 | y 191 only |
+| 1906 | 7 | **0** | 11 | y 191 only |
+| 1907 | 7 | **0** | 5 | y 191 only |
+| 1908 | 7 | **0** | 5 | y 191 only |
+
+**On the overflowing scanlines the two renderers pick the same sprites — zero
+pixels.** The residual 5–13 pixels sit on a single unrelated scanline (y 191),
+far from the overflow band at y 107–113.
+
+The code agrees with the measurement: `hw_ppu.c`'s evaluator advances
+`oam_addr = (oam_addr + 4) & 0xFC` — the next sprite in **OAM index order** — and
+stops after eight via `oam2_full`, which is what hardware does: the lowest OAM
+indices in range win. MesenCE is a closed binary here, so its behaviour is
+established by this measurement rather than by reading its source.
+
+**Sprite-evaluation order is not a source of divergence.** It was the one class
+that could have mattered, and it does not.
 
 ---
 
@@ -1122,6 +1157,7 @@ Written down so the gaps are visible rather than assumed away.
 | ~~Co-simulation past one playthrough~~ | **Done** — §10 covers the 14,434-frame second route (shop, equipment, save, death, restart). Picture median 15 px differing over 1,085 gameplay frames | — |
 | ~~Input reaching the guest~~ | **Now measured** — `START` at frame 2400 leaves the title; the naming keyboard at ~5400 is skipped with `START` (§6). Two recorded sessions confirm it | — |
 | ~~Sprite behaviour~~ | **Now measured** (§8) — Crystalis exceeds 8 sprites/scanline on 3.16% of gameplay frames, peak 19. The engine models the limit and the overflow bug, and it is not a source of divergence | — |
+| ~~Which 8 sprites win on an overflowing line~~ | **Measured** (§8.5) — with identical OAM the overflowing scanlines are pixel-identical to MesenCE. Evaluation order is in OAM index order, as on hardware | — |
 | ~~MMC3 scanline IRQ~~ | **Now measured** (§9) — the game uses it for a mid-frame scroll split, 1,215 assertions over 2,060 frames on scanlines 136–189. The engine models it and the oracle validates the timing | — |
 | ~~What block 2 holds~~ | **Mapped** — it is the player's map id and two coordinate words, destroyed by the game every cold boot by design (§7.5-7.7) | — |
 | **Whether a map exceeds 256 columns** | The one measurement that decides whether the SMB-style widescreen is possible at all. Cheap, and it needs a recorded playthrough | 6 |
