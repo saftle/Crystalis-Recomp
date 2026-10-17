@@ -170,6 +170,9 @@ looking at anything else.
 8. **Never run `git checkout HEAD -- <file>` or `git restore <file>` on modified files** — always back up to `/tmp/` first (e.g., `cp <file> /tmp/<file>.bak`)
 9. **Never revert working changes without asking** — `git checkout`, `git restore`, and `git stash` all destroy uncommitted work
 10. Never embed ROM-derived bytes in tracked source — no tile/CHR/nametable/attribute/palette arrays, no `.db` dumps, no multi-line disassembly excerpts. Addresses, sizes, and hashes are facts and fine; bulk bytes are not.
+11. **Write commit subjects about the diff, not the topic.** See § Commit Messages
+    below. A subject must be answerable by reading it alone, months later, without
+    opening `docs/plan.md`.
 
 ### System state:
 
@@ -524,6 +527,58 @@ Masked or understood; a new one is not benign until it is understood:
   `Debug.ScriptWindow.AllowIoOsAccess`, `Debug.ScriptWindow.ScriptTimeout`,
   and `Nes.RamPowerOnState: AllZeros` to match `--ram-init zeros`. The file has a
   UTF-8 BOM — `json.load(..., encoding='utf-8-sig')` or it will not parse.
+
+## Commit Messages
+
+The subject answers **"what changed in the tree?"** — not "what was this about?",
+and not "what did we find?". `git log --oneline` is a table of contents; a
+reviewer who has never seen this project must be able to read it and know whether
+a commit is worth their attention.
+
+The sibling project at `~/Documents/Super Dodgeball Recomp/` is the worked
+reference. Its subjects follow a shape worth copying:
+
+```
+play_record.sh: SDB_UNLIMITED, to choose which mods a capture runs with
+play_record.sh: stop reading the frame count out of prose
+margin_track.py: corr-aware shifts (cshift) + legacy-log fallback
+Remove the `sdb_oam_has` filter: it was punching holes in revealed-band sprites
+Widescreen: bound the margin by the game's own camera window ($E6AB)
+Docs: the frames 808/812 cause, and the gate-8 trap that hides it
+tas: fix five null state columns in the MesenCE harness
+```
+
+Four things every one of those does:
+
+1. **Names a scope** — the file or subsystem: `play_record.sh:`, `tas:`,
+   `Widescreen:`, `Docs:`, or the actual path.
+2. **Names the artefact** where one exists: a file, function, flag, variable or
+   register. `$E6AB`, `sdb_oam_has`, `SDB_UNLIMITED`, `cshift`.
+3. **States the effect**, often as "so ..." or "it was ..." — why the change is
+   worth a diff, not just what the code now looks like.
+4. **Is self-contained.** No reference that only makes sense in this repo's own
+   documents.
+
+**Forbidden in a subject:**
+
+- **A bare plan-item number.** "close plan item 4", "Correct item 1's seed
+  figures". `docs/plan.md` is not read by whoever is reviewing the diff, and item
+  numbers get renumbered. The sibling *does* cite them ("the seam doubling was
+  plan item 15") — but only alongside a real subject, never as one.
+- **A description of a test or an investigation.** "Co-simulate the second
+  playthrough" says what was run, not what changed. If the only change was
+  documentation, **say so** — `Docs:` — and put the finding in the body.
+- **A conclusion.** "Save block 2 is the player position, and the game erases it"
+  is a research finding. It belongs in the body, and in `docs/research.md`.
+
+**The body is where findings go.** It should be able to carry the numbers, the
+reasoning, and what was ruled out — the level of detail that made the subjects
+worth fixing in the first place. Do not strip the body to compensate for a weak
+subject.
+
+**Before committing, read the subject as if you had never seen the repo, then
+check it against `git show --numstat`.** If the subject does not describe the
+files that changed, rewrite it. A docs-only commit must say `Docs:`.
 
 ## Verification & Testing
 
