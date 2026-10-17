@@ -9,7 +9,9 @@ Layers (stops at first red):
   2. state (primary cross-side signal): CYCFRAME snapshots (CPU RAM, CIRAM,
      palette indices, OAM) byte-compared against Mesen bins, joined on
      video-frame index. No stack masking: the cycle CPU pushes real return
-     addresses, so the stack page must match too.
+     addresses, so the stack page must match too. RAM_MASKED holds the bytes
+     KNOWN to sample a fraction of a cycle apart; read its own comment before
+     adding to it.
   3. pictures (informational): cyc shot_*.png vs mesen mesen_*.ppm,
      per-channel RGB with a tolerance. The picture alignment is detected
      separately from the state alignment -- they are different points in the
@@ -39,6 +41,25 @@ from PIL import Image
 # Do not lower it to make a run look better, and do not map either side to
 # palette indices instead -- see the block comment in main().
 PIC_TOL = 64
+
+# RAM bytes excluded from the state gate, each with the evidence that earns it.
+#
+# An address belongs here only when BOTH halves are true: the difference is
+# explained, AND it has been shown not to accumulate. "Understood" is not enough.
+#
+# $01FA -- a fast counter oscillating 0x98 <-> 0x9A, so it reads +2 or -2
+# depending on exactly where inside the frame each side samples it. Seen on a
+# 60-frame boot (research 5) and unchanged in character across two full
+# playthroughs (6, 10). Its neighbours $01F5/$01F8 behave the same way and are
+# deliberately NOT masked: they are real bytes and their behaviour is
+# informative, so leaving them visible keeps the gate honest about them.
+#
+# Also deliberately NOT masked, though each is understood:
+#   $060C, $0614  a constant +1 -- a timer sampled a hair apart
+#   $014A-$014C  a three-byte word read one increment apart
+#   $0008        a constant +2
+# Masking those would hide a real divergence behind a known-benign label.
+RAM_MASKED = frozenset({0x01FA})
 
 
 def load_jsonl(path):
@@ -133,7 +154,8 @@ def diff_state(rundir, shift=None):
                     continue
                 b = open(bp, "rb").read()
                 s2 = cyc[f + k]
-                tot += sum(1 for ad in range(min(0x800, len(b))) if s2["ram"][ad] != b[ad])
+                tot += sum(1 for ad in range(min(0x800, len(b)))
+                           if ad not in RAM_MASKED and s2["ram"][ad] != b[ad])
             scores.append((tot, k))
         scores.sort()
         shift = scores[0][1]
@@ -151,7 +173,8 @@ def diff_state(rundir, shift=None):
         s = cyc.get(f + shift) or cyc[f]
         b = open(bp, "rb").read()
         ncmp += 1
-        diff = [ad for ad in range(min(0x800, len(b))) if s["ram"][ad] != b[ad]]
+        diff = [ad for ad in range(min(0x800, len(b)))
+                if ad not in RAM_MASKED and s["ram"][ad] != b[ad]]
         if diff:
             ok = False
             show = " ".join(f"${ad:04X}(c={s['ram'][ad]:02X},m={b[ad]:02X})" for ad in diff[:8])
