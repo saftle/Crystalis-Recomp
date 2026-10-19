@@ -78,7 +78,8 @@ echo "nesrecomp: $(git -C "${NESRECOMP_DIR}" rev-parse --short HEAD 2>/dev/null 
 # Active patches live in patches/*.patch and are applied in filename order;
 # patches/archived/ holds dormant ones that setup.sh deliberately ignores. A
 # patch that no longer applies is skipped rather than failing the setup.
-# There are none yet: Crystalis is stock on accurate timing.
+# Bare -p1 diffs, applied with `git apply` and no mail headers: `git am` would
+# rewrite the submodule's history, which this project never does.
 if [ -d "${SCRIPT_DIR}/patches" ]; then
     shopt -s nullglob
     for p in "${SCRIPT_DIR}"/patches/*.patch; do

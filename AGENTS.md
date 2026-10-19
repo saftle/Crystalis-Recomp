@@ -21,10 +21,10 @@ NESRecomp recompiles NES 6502 → native C via a two-part system:
 - **Recompiler** (`external/nesrecomp/recompiler/`): Per-instruction codegen (`cyc_codegen.c`) — one labeled C block per ROM instruction with every CPU cycle's bus activity spelled out, entered per (PRG bank, CPU address).
 - **Cycle backend** (`external/nesrecomp/runner/cyc/`): Cycle-accurate console model (6502, PPU, APU, DMAs, mappers in `hw_*.c`) + host (`cyc_host.c`: input schedules, screenshots, frame-logs, TCP). Built per game into `build-cycle/nes_game`.
 - **`src/game.toml`**: Recompiler config. Currently carries **one thing** — the display `name`. No discovery tuning, no hook sites, no seeds. The stock ROM needs none, and that is measured, not assumed.
-- **`src/crys_host_extras.c`**: the only game-specific C in the tree. Holds the **`--record-input` playthrough recorder** and the `CRYS_TRACE` scroll diagnostic. Nothing else, and nothing that writes guest state.
-- **`tools/play_record.sh`**: plays the game in a window and records what the guest actually read, as a vector replayable with `--input`.
+- **`src/crys_host_extras.c`**: the only game-specific C in the tree. Holds the **`--record-input` playthrough recorder**, the overscan crop (`present`) and the `CRYS_TRACE` scroll diagnostic (level 1 summary, level 2 per frame, level 3 per scanline). Nothing else, and nothing that writes guest state.
+- **`tools/play_record.sh`**: plays the game in a window and records what the guest actually read, as a vector replayable with `--input` — plus a **save state**, so the capture pins the machine (RNG included) and a replay can be *checked* rather than hoped to match. `tools/state/` takes the states over the window's TCP debug server.
 - **`CMakeLists.txt`** (repo root): the game project — it wraps the submodule's `runner/cyc/project.cmake` and adds `CXX` + `MODS` + `GAME_ID` + `HOST_EXTRAS`, because that file cannot express them. This is why the submodule is not edited.
-- **`external/nesrecomp/`**: pinned engine submodule, **currently pristine**. No patches. See `patches/active-patches.md`.
+- **`external/nesrecomp/`**: pinned engine submodule, tracking pristine `origin/master` with one active patch applied by `setup.sh` (`001-frame-state-capture`), so the checked-out tree is **expected to be dirty**. See `patches/active-patches.md`.
 - **`external/recomp-ui/`**: pinned launcher (pre-boot settings dashboard) + in-game menu, compiled into the windowed `nes_game`.
 - **`external/mesence/`**: MesenCE, the verification oracle. Fetched at setup, gitignored, never committed.
 - **`build-cycle/`**: generated per-instruction C (gitignored, one revision dir per ROM/config) + the `nes_game` runner, `config.ini`, and `mods/`.
@@ -40,8 +40,8 @@ Build: `./build_and_run.sh` (windowed) or pass host flags (`--frames`, `--input`
 | Boots and runs | Yes. Intro sequence, `CRYSTALIS` title screen, `START / CONTINUE` menu by frame 2500 |
 | Cycles/frame | ~29,779.7 against an NTSC model value of 29,780.5 |
 | Native coverage | **100%** at boot and in gameplay — **10,307** seed roots across 21 banks; 0 interpreted ROM cycles at boot, 3 and 6 on the two playthroughs (§3) |
-| Mods | **One** — `crystalis.overscan-crop`, off by default (§ "Display mods") |
-| Engine patches | **None** |
+| Mods | **Two** — `crystalis.overscan-crop` (the 248×222 crop) and `crystalis.widescreen` (a wide canvas whose margins are backdrop, because there is no off-screen world). Both off by default (§ "Display mods") |
+| Engine patches | **One** — `001-frame-state-capture`, strictly additive and opt-in (`patches/active-patches.md`) |
 | Verified against an oracle | **MesenCE — 60-frame boot AND two played sessions (2,895 and 14,434 frames)**, the second covering a shop, a save, a death and a restart. Picture median 15 px differing over 1,085 gameplay frames; CIRAM byte-exact on 77.8%. Byte state diverges progressively in both, every class understood and none visible (§ "Co-simulation") |
 
 **The accuracy claim is bounded, and the bound matters.** A 60-frame boot and
@@ -209,7 +209,7 @@ looking at anything else.
 - **Pre-commit self-check**: `git status --short` and `git ls-files | grep -Ei '\.(nes|png|ppm|bin|zip)$'` must show no game-derived blobs; any new `static const uint8_t …[]` in `src/` needs ROM-provenance justification or gets rejected.
 - Every third-party addition ships with provenance + license + posture, recorded at add time (never as later cleanup): who made it, under what license (or "no license file found"), and how redistribution is avoided — submodule pointer (own license, never vendored), gitignored + user-fetched (test ROMs, oracle binaries), or credited test fixture (vectors keep in-file + README author credit, link pages instead of re-hosting). Code/deps go in `NOTICE.md`; test data goes in the nearest README.
 - Installed packages (pip/apt) are not distributed — no attribution needed. Code you write from specs (parsers, harnesses) is yours. Data files you didn't create keep their credits intact — never strip author info.
-- **nesrecomp submodule tracks pristine `origin/master`** (`mstan/nesrecomp` @ `2b4fcdb` — the pin must stay fetchable upstream; never commit in the submodule). The checked-out tree is **expected to be clean right now**: there are no active patches. If `git -C external/nesrecomp status` shows dirt, that is not normal, and it is yours to explain before anything else.
+- **nesrecomp submodule tracks pristine `origin/master`** (`mstan/nesrecomp` @ `2b4fcdb` — the pin must stay fetchable upstream; never commit in the submodule). The checked-out tree is **expected to be dirty**: one active patch, `001-frame-state-capture`, applied by `setup.sh`. `git -C external/nesrecomp diff --stat` must show exactly `cyc_render.c | 57`, `cyc_render.h | 16`, `hw_ppu.c | 4`, all insertions, no deletions. Anything beyond that is ours to explain before anything else.
 
 ## Known Issues (Current State)
 
@@ -328,15 +328,64 @@ finding as fact about this ROM.
 ## Display mods
 
 **An overscan crop ships** (`crystalis.overscan-crop`, feature `crop-overscan`,
-off by default). **Nothing can show this cartridge more**: the horizontal world is
-256 columns, `$2400` aliases `$2000`, and the PPU always generates exactly 256×240.
-`docs/research.md` §4 is the record; `docs/plan.md` 6 is the one open route.
+off by default), and **it is the only display feature that ships.**
+`docs/research.md` §4 is the record.
 
-### "Cannot show more" and "crop" are different questions
+**Nothing can be *revealed*.** The PPU always generates exactly 256×240, so there
+is no hidden picture and nothing drawn outside those columns is real.
+
+**And nothing can be *widened* either — there is no off-screen world on this
+cartridge.** Measured on the town, which is the one map in the playthrough that
+pans: the machine's own frame is a **pure +40 px shift of itself** when the camera
+moves 40 px (5.95%, against 27% at ±1), so the map is exactly one nametable wide;
+the nametable does **not** slide with the camera (913 of 1,024 tiles byte-identical
+across 5 tiles of travel); and `ciram_index()` drops v **bit 10** on reads *and*
+writes while `HW_MIRROR_HORIZONTAL` takes CIRAM A10 from bit 11, so the PPU's coarse
+X wraps inside 32 columns and **256 columns is a hardware ceiling on every screen**.
+Research §4.7, §4.9.
+
+**A wide canvas therefore paints no map.** `crystalis.widescreen` presents the
+game's own 248×222 box centred with backdrop either side — the honest version of
+what a wide canvas is on a 256-column game, and worth having for video output. It
+does **not** show more of the game and nothing may imply that it does.
+
+**It used to, and that is the third retraction on this question.** It shipped a
+160-column world tile cache anchored on the camera, standing in for "the part of
+the map the window is not holding" — the premise the paragraph above disproves.
+The camera **wraps** (145 → 236 → 505), so `camx >> 3` took ~64 values for 32
+physical columns, the same column was cached at two world positions, and the
+margins showed **real map tiles at the wrong offset**: correct assets, wrong
+location, a different area after the next pan. **A margin that shows real pixels
+from the wrong place is worse than a margin that shows nothing**, and it is
+invisible to any gate that checks colour rather than position. The cache is gone.
+**Never anchor a world coordinate on a camera**: the camera is the window, and it
+wraps.
+
+### Reveal, crop and widen are three questions with three answers
+
+| | question | answer here |
+|---|---|---|
+| **reveal** | is there picture outside 256×240? | **no** — the PPU generates exactly 256×240 and the rest is backdrop padding |
+| **crop** | which pixels inside it does the game not use? | **248×222**, measured off the box the game draws inside |
+| **widen** | does the game have more world than 256 columns? | **no** — the map is one nametable wide and the cartridge cannot address a second horizontal page |
 
 A crop **removes** pixels; it does not reveal them. Never settle a crop feature by
 the fact that nothing lies outside 256×240 — that fact kills every *reveal*, and
 a crop invents nothing. What emulator videos actually show is a crop.
+
+**The "widen" row has been wrong twice here, in opposite directions, and both times
+for the same reason.** First it was declared impossible from a boot, which never
+reaches a map that pans. Then it was declared *possible* from a camera range of
+`[-7, 492)` read as "499 columns of world, streaming through a 256-wide window" —
+which was a statement about the **camera**, and it was written into this file, the
+README and `docs/research.md`. The rule that catches both is in §"Measure a
+cartridge's world extent this way" below: **a camera or scroll range is a statement
+about the window, never about the map.**
+
+The game's own screen builder settles it independently: `$C67D`, called from the
+NMI, is a descriptor-driven VRAM blitter that copies tile bytes verbatim out of
+battery RAM into the nametable. **No map decoder and no per-frame expansion** — the
+nametable is a screen drawn once, and the camera pans across it (research §4.10).
 
 **Find the crop with "where does the game draw?", never with "is this edge
 blank?".** Blankness is the wrong question on this cartridge and the wrong answer
@@ -363,8 +412,15 @@ touches no guest state.
 ### Measure a cartridge's world extent this way, and no other
 
 ```bash
+# level 1: the summary, over any run
 CRYS_TRACE=1 ./build-cycle/nes_game "roms/Crystalis (USA, Europe).nes" \
   --frames 2500 --ram-init zeros
+
+# level 2: per frame, over all 240 scanlines -> crys_scroll.csv
+CRYS_TRACE=2 CRYS_TRACE_CSV=tmp/x/scroll.csv ./build-cycle/nes_game ... 
+
+# level 3: per scanline, for the frames named in CRYS_TRACE_ROWS
+CRYS_TRACE=3 CRYS_TRACE_ROWS=2600,2605 CRYS_TRACE_CSV=tmp/x/rows.txt ...
 ```
 
 ```
@@ -378,10 +434,65 @@ crys: horizontal nametable pages $2000 vs $2400 differ in 0 of 1024 bytes   <- A
    the pair of **vertical** nametables. Whether they differ says nothing about
    horizontal extent. Read the engine's **mirroring-aware accessor**
    (`cyc_render_nametable`), or the game's scroll.
-2. **Sample every frame, not just presented ones.** A compositor only runs on a
+2. **Never read the nametable's capacity as the world's width — and never read the
+   camera's range as it either.** These are the same error in opposite directions and
+   **both were made here**. `$2400` aliasing `$2000` establishes that the
+   *nametable* is 256 columns; it says nothing about the map. And the mirror of that
+   mistake is worse, because it looks like progress: a camera range of
+   `[-7, 492)` was read as a **499-column world** and written into three files.
+   *A camera or scroll range is a statement about the window, never about the map.*
+3. **Ask whether the picture shifts. That is the test, and it is one build.**
+   This is the rule that was missed twice, and it settles the question without any
+   archaeology:
+
+   ```bash
+   venv/bin/python3 tools/world_extent.py before.png after.png
+   ```
+
+   A **clean peak at a shift equal to the camera delta** means the picture *is* the
+   nametable shifted — the map is whatever the nametable holds and the camera is
+   panning across it. **No peak anywhere** means something is being rewritten as the
+   camera moves, so the nametable is a window into a wider map. On the town it peaks
+   at +40 px for a 40 px camera move, at 5.95% against 27% at ±1 (research §4.7).
+
+   **Search signed shifts.** The one-sided version of this search reads as "no peak,
+   so the world is wider", which is how the 499-column claim survived review — the
+   peak is at **+40** and the camera moved **−40**. `world_extent.py` searches both
+   and proves the effect in either argument order.
+4. **Measure on a map that pans, never on a boot.** A boot's horizontal scroll is 0
+   or near it, because no map on the boot path pans — and a boot is what produced
+   the *first* wrong conclusion. Replay a recorded route and then hold one
+   direction:
+
+   ```bash
+   # tas/vectors/crys_town_right.input = crys_playthrough.input + "2750 RIGHT"
+   CRYS_TRACE=2 CRYS_TRACE_CSV=tmp/x/scroll.csv ./build-cycle/nes_game \
+     "roms/Crystalis (USA, Europe).nes" --frames 6000 \
+     --input tas/vectors/crys_town_right.input --ram-init zeros
+   ```
+
+   Measured: camera 145 → 236 held RIGHT, and 505 (world x -7) held LEFT. **That
+   range is the camera wrapping**, over a map one nametable wide, and it states
+   nothing about the map (research §4.7, §4.8 mistake 3).
+4b. **Check the wiring before believing any extent.** `ciram_index()` builds the
+   CIRAM address from `v` bits 0–9 plus `hw_cart_ciram_a10()`, and
+   `HW_MIRROR_HORIZONTAL` takes A10 from **bit 11** — so **bit 10, the horizontal
+   page bit, is dropped on reads and on writes**. On this cart the PPU's 6-bit coarse
+   X therefore wraps inside 32 columns and no screen can exceed 256 columns. That is
+   a hardware ceiling, and it holds regardless of what any measurement says.
+5. **Level 1 cannot answer this, and neither can level 2 over a route where the
+   camera is stationary.** Over the recorded playthrough the camera sits at world
+   x 273 for 140 frames and then walks down, which a min/max and a "first frame
+   past 255" line both report as one steady value. Per-frame, and the range's
+   two ends, is what is needed.
+6. **Sample every frame, not just presented ones.** A compositor only runs on a
    presented frame, so a measurement taken inside one silently misses most of the
    game. `crys_frame_end` samples unconditionally for exactly this reason.
-3. **The world's bounds are the game's, not ours.** Anything outside them is
+7. **Scan every scanline, not two.** The game splits the scroll mid-frame (§9), so
+   rows 0 and 239 are two of several bands and one of them is the **status bar's**,
+   pinned by the MMC3 IRQ handler rather than by a camera. A one-camera-per-frame
+   margin smears the map sideways along the HUD.
+8. **The world's bounds are the game's, not ours.** Anything outside them is
    backdrop — never a wrap, and never a reconstruction. The sibling's guard is
    the shape to copy:
 
@@ -390,9 +501,13 @@ crys: horizontal nametable pages $2000 vs $2400 differ in 0 of 1024 bytes   <- A
    static int sdb_ws_in_bounds(int wx) { return wx >= SDB_WS_LO && wx < SDB_WS_HI; }
    ```
 
-4. **A mod only earns its place once item 0 exists.** Before the oracle
+   **A camera clamp is a gameplay limit, not a map width** — and on this cart there
+   is no compressed map to ask instead, which is why rules 2–4 exist. The sibling's
+   `SDB_WS_LO`/`HI` come from its map data; a substitute read off the camera is
+   exactly the mistake that cost a feature here.
+9. **A mod only earns its place once item 0 exists.** Before the oracle
    comparison, a display feature is being tuned against a build nobody has
-   checked.
+   checked. Item 0 is closed, so this no longer blocks anything.
 
 ### Never compare a cropped picture against an uncropped oracle
 
@@ -413,11 +528,29 @@ game in a window and records what the guest actually read via `--record-input`
 (built on the `CycHostExtras::input` callback), so the game decides when input
 lands.
 
+**A capture now pins the machine, not just the inputs.** A vector carries the
+inputs *to* a run; the RNG that rolls Crystalis' dungeons and loot is ordinary
+guest RAM, so a headless replay of a vector is a *candidate* for the run, never a
+guarantee. So the script also writes a **save state** (`state.bin`, and
+`probe.bin` to check a replay against) via `tools/state/state_anchor.py`, which
+takes them out of the running window over the host's TCP debug server — the
+windowed host has no `--save-state` flag, only a headless one does. Research §16.
+
 **Measured route from power-on to the naming screen** (so a hand-written vector
 has a chance, and so a recorded one can be sanity-checked): `START` pressed at
 frame 2400 leaves the title screen; the story intro runs from ~3100; the
 character-naming keyboard is up from ~5400 and **START/Enter skips it**. Past
-that the game needs real play, which is what the recorder is for.
+that the game needs real play, which is what the recorder is for. That route is
+also why `CRYS_ANCHOR` defaults to 2400.
+
+| knob | default | what it does |
+|---|---|---|
+| `CRYS_ANCHOR` | `2400` | frame to write `state.bin` at; **0 disables it** |
+| `CRYS_ANCHOR_PROBE` | `0` | frames later to write `probe.bin`, so the anchor is *checked* rather than merely taken |
+| `CRYS_ANCHOR_PORT` | `9091` | port for the helper |
+| `CRYS_VECTOR` | off | replay a recorded `--input` **through the window**, unattended — `--window-input`, not `--virtual-pad` |
+| `CRYS_TCP` | off unless anchoring | the window's debug server. **One client at a time** (`cyc_tcp.c`) |
+| `CRYS_EXTRA` | none | any other flags, **appended to every printed replay command** |
 
 - **`tools/play_record.sh` runs until you close the window** (`CRYS_UNLIMITED`
   defaults to 1, unlike the sibling project's 0). The `[frames]` positional is
@@ -427,19 +560,63 @@ that the game needs real play, which is what the recorder is for.
 - **Close the window normally, never `SIGKILL`.** The `# N frames, M input steps`
   trailer is written from the destructor; without it the replay covers the wrong
   number of frames and reads as "the artifact did not reproduce".
-- **One `nes_game` per mods directory.** `build-cycle/mods/state.toml` is shared
-  mutable state — `play_record.sh` copies the catalog per run for this reason.
+- **The frame you ask for is not the frame you get.** The window dispatches the
+  request a host loop later, so the anchor landed **3 frames late once and 5
+  twice** on this ROM for the same request. `anchor.json` holds the frame the
+  **server reported**; never recompute it downstream from what was asked for.
+- **`--save-state M` saves after frame M ran** (header carries M+1), so window
+  frame F is headless `--save-state F-1`. And `--frames` after `--load-state` is
+  the **total**, not the frames after the load. Verified byte-exact (§16.1).
+- **One `nes_game` per mods directory, and the replay needs `--mods-root`.**
+  `build-cycle/mods/state.toml` is shared mutable state, so the script snapshots
+  the catalog to `mods/` in the capture directory and points every printed replay
+  at **that**. This is not tidiness: the window reads `build-cycle/mods`
+  unconditionally with no flag to redirect it, while the headless host reads
+  **nothing** without `--mods-root`, so a replay without it is 122 960 bytes short
+  (a 122 952-byte `MOD ` chunk plus its 8-byte header) and `state_check.py`
+  reports `DIFFERENT SIZE` on every capture — a red that reads as "the anchor
+  drifted" and is not (§16.4).
+- **The window config is written from scratch, not derived.** It used to `sed`
+  three keys out of `build-cycle/config.ini` and inherit everything else — a file
+  the launcher and the in-game menu both rewrite, so a capture was a function of
+  shared mutable state nothing recorded. Now five keys are pinned explicitly and
+  the host fills in the rest on exit. Two consequences: **`build-cycle/config.ini`
+  is no longer a prerequisite**, and **there is no `VSync` key** at this pin
+  (`grep -rn VSync runner/cyc/` matches only SDL2's headers), so the old `sed` line
+  pinned nothing while looking as though it had. Do not add it back.
+- **A flag that changes the machine must reach the replay command.** That is what
+  `CRYS_EXTRA` is for, and why `--mods-root` is printed on every one. A capture
+  and the run measured from it that differ by a flag nothing printed are two
+  machines for a reason you cannot see. `CRYS_EXTRA` **refuses `--ram-init`**:
+  the script passes `zeros`, a replay must match it, and extras land last — so
+  that override is the one way to make a capture silently unreproducible.
 - **A windowed run and a headless replay of the same vector are not guaranteed
-  to be the same run.** Measured on the sibling project, not here; do not assume
-  either way. Analyse a capture where it was made: `trace.log` is the ground
-  truth and needs no replay.
+  to be the same run.** The divergence itself was measured on the sibling project,
+  not here, and this cart has never re-derived it. **What is measured here is
+  that an anchored replay matches its window**: three captures, 0 differing guest
+  bytes at 9 frames past the anchor (§16.2). Treat that as one run's number — every
+  anchor landed on the title screen, and the sibling found the onset
+  content-dependent. Analyse a capture where it was made: `trace.log` is the
+  ground truth and needs no replay.
+- **Check the gate can go green before believing a red.** It can, and it did —
+  three times. The first version could not, for the `--mods-root` reason above,
+  which is the whole lesson: a permanently red gate teaches you to ignore red.
 
 ## NESRecomp Submodule Status
 
 **Tracks pristine `origin/master` (`mstan/nesrecomp`, pinned at `2b4fcdb`).** The
-pin stays fetchable upstream; never commit in the submodule. **The tree is
-currently clean and must stay that way**: this project has never needed an engine
-patch, and `patches/active-patches.md` is empty on purpose.
+pin stays fetchable upstream; never commit in the submodule. **The checked-out
+tree is expected to be dirty** while a patch is applied, and that dirt must be
+exactly the patches: `git -C external/nesrecomp diff --stat` should match
+`patches/active-patches.md` line for line, and anything else is ours to explain.
+
+**One patch is active**: `001-frame-state-capture`, which copies the frame's own
+nametables, palette and pattern window out of the PPU at dot 1 of line 0. It is
+**77 insertions, 0 deletions**, opt-in, and every accessor it adds falls back to
+the identical live read when nothing enabled it. It exists because at a frame
+boundary the live accessors return the **next** frame's map — a game writes its
+tiles in vblank, which is the gap between one frame finishing and the next
+starting — and no host callback sits inside that gap.
 
 Any patch must be **strictly additive** — it may enable something the engine
 refused, but must not change behaviour for a game that did not ask, because every
@@ -825,26 +1002,26 @@ the third-and-a-halfth of that list.
 |------|---------|
 | `CMakeLists.txt` | Game project (root). Wraps the submodule's `runner/cyc/project.cmake` and adds `CXX` + `MODS` + `GAME_ID` + `HOST_EXTRAS`, which that file cannot express |
 | `src/game.toml` | Recompiler config. Currently the display `name` only, with a comment recording why every other key is absent |
-| `src/crys_host_extras.c` | **The only game-specific C in the tree.** The overscan crop (`present`), the `--record-input` recorder, the scroll diagnostic |
+| `src/crys_host_extras.c` | **The only game-specific C in the tree.** The overscan crop (`present`), the `--record-input` recorder, the `CRYS_TRACE` scroll diagnostic (levels 1/2/3) |
 | `mods/packages/crystalis.overscan-crop/1.0.0/` | The overscan crop package. Feature `crop-overscan`, `default_enabled = false`, no options — the 248×222 rectangle is measured, not a preference |
 | `tools/overscan_crop.py` | Locates the box the game draws inside and reports the crop; also compares two frames through one. The record behind § "Display mods" |
-| `tools/play_record.sh` | Play in a window, record the session as a replayable vector |
+| `tools/play_record.sh` | Play in a window, record the session as a replayable vector **and pin the machine with a save state**. Writes its own window config per run, snapshots the mod catalog, and puts both on every replay command it prints |
+| `tools/state/` | `state_anchor.py` takes save states out of a running window over the host's TCP debug server; `state_check.py` asks whether a replay loaded from one came back to the same machine. Carries its own README. The record behind research §16 |
 | `roms/Crystalis (USA, Europe).nes` | The ROM (gitignored). Payload CRC32 `bbe393db`, SHA-1 `b96979921e09a1037a3de17d86f88a119d1a495a` |
 | `docs/research.md` | Measurements, each with the command that produced it |
 | `docs/plan.md` | The open-items list, in priority order |
-| `patches/` | Active engine patches applied by `setup.sh` (**none**); `active-patches.md` is the record and it is empty |
-| `external/nesrecomp/` | Pinned engine submodule, currently pristine |
+| `patches/` | Active engine patches applied by `setup.sh` (**one**: `001-frame-state-capture`); `active-patches.md` is the record |
+| `external/nesrecomp/` | Pinned engine submodule; **the tree is expected to be dirty** — one active patch, applied by `setup.sh` |
 | `external/recomp-ui/` | Pinned launcher + in-game menu — never edit in place, never commit in it |
 | `external/mesence/` | MesenCE oracle (gitignored, fetched at setup) |
 | `external/nes-test-roms/` | blargg suite (gitignored, via `setup.sh` or `tools/blargg/run_blargg.py --fetch`) |
 | `tools/tas/` | The co-simulation harness: `run_tas.py`, `diff_tas.py`, `cycframe.py`, the `.tas.json` converters |
 | `tools/frame_gen/` | MesenCE frame export + the oracle Lua probes |
 | `tools/compare_frames.py` | Palette-index frame comparison. Informational only; its palette table must track `g_nes_palette` in the engine |
-| `tools/play_record.sh` | Play in a window, record the session as a replayable vector |
 | `venv/` | The interpreter for everything in `tools/` — Pillow + numpy. **Never mix it with system `python3`** |
 | `tas/vectors/` | Recorded input vectors. `crys_boot.input` is a diagnostic probe; **`crys_playthrough.input` is the real 2,895-frame played session and is tracked**, because research §6 is not reproducible without it (both `tmp/` and `tas/*.tas.json` are gitignored) |
 | `build-cycle/` | Cycle backend build (gitignored) |
-| `build-cycle/config.ini` | Launcher settings and bindings; delete to restore defaults |
+| `build-cycle/config.ini` | Launcher settings and bindings; delete to restore defaults. **`play_record.sh` no longer reads or requires it** — it writes the capture's own config from scratch, so a capture is not a function of whatever the launcher last saved here |
 | `pyproject.toml` | Python config, plus `[tool.blargg]` defaults for the harness |
 | `tmp/` | Scratch. Per-investigation subfolders only. Nothing a reproduction depends on |
 

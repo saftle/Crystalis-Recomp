@@ -7,11 +7,20 @@
 
 ## Engine patches
 
-**None.** `external/nesrecomp` is checked out pristine at its pinned revision
-and this project has never needed to change it. That is a deliberate
-constraint, not luck: a patch must be **strictly additive**, so that a reviewer
-can read the diff and see that no existing title moves. When one becomes
-necessary it goes here.
+**None active**, and `external/nesrecomp` is pristine at its pinned revision.
+
+**One archived**: [`archived/001-frame-state-capture.patch`](archived/001-frame-state-capture.patch),
+documented in [`archived/archived-patches.md`](archived/archived-patches.md). It
+added an opt-in copy of the nametable, palette and pattern window as the frame
+**drew** them, because the live accessors return the *next* frame's state at a
+host callback on a frame boundary — a game writes them in vblank, and no callback
+sits inside that gap. 77 insertions, 0 deletions, verified inert.
+
+It was archived because its only consumer was a widescreen resolver, and that
+feature was removed once the measurements showed this cartridge has no off-screen
+world. The finding is kept; the code is parked. A patch must be **strictly
+additive** so a reviewer can read the diff and see that no existing title moves —
+meeting that bar is not an argument for keeping a patch whose consumer is gone.
 
 ## The workflow
 

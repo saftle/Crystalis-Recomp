@@ -1,0 +1,139 @@
+# 001-frame-state-capture
+#
+# ARCHIVED 2026-10-19. Not applied by setup.sh: patches/archived/ is deliberately
+# outside the patches/*.patch glob. See patches/archived/archived-patches.md for
+# the entry and the revival condition, and patches/active-patches.md for why.
+#
+# WHAT IT DOES. Adds an opt-in copy of ciram, the 32 palette RAM entries and the
+# 8 KB pattern window, taken at dot 1 of visible line 0 -- inside the frame they
+# belong to -- plus four read-only accessors that fall back to the identical live
+# read when nothing enabled it. 77 insertions, 0 deletions.
+#
+# WHY IT EXISTED. cyc_render_nametable() and its two siblings read LIVE state, and
+# at a host callback on a frame boundary that is the NEXT frame's map, because a
+# game writes its tiles, palette and CHR banking in vblank -- the gap between one
+# frame finishing and the next starting. No host callback sits inside that gap:
+# on this ROM frame_begin and frame_end fire on the same dot, measured, and the
+# NMI runs after both.
+#
+# WHY IT IS ARCHIVED. Its only consumer was a widescreen resolver, and that
+# feature was removed: this cartridge has no off-screen world to widen into.
+#
+# TRAP, IF YOU REVIVE IT. runner/cyc/hw_ppu.c is mixed CRLF/LF upstream. Editing
+# it with anything that normalises line endings rewrites the whole file -- it reads
+# as a 2,900-line diff for a 4-line change -- and `git diff` emits LF-only context
+# that `git apply` then cannot match against the worktree. This file's hunk for it
+# carries explicit CRs on every body line for exactly that reason. Keep it a bare
+# -p1 diff: setup.sh applies patches with `git apply` and `git am` would rewrite
+# the submodule's history.
+
+diff --git a/runner/cyc/cyc_render.c b/runner/cyc/cyc_render.c
+index 63a1d65..8d5f965 100644
+--- a/runner/cyc/cyc_render.c
++++ b/runner/cyc/cyc_render.c
+@@ -89,6 +89,63 @@ uint8_t cyc_render_nametable(uint16_t a)
+ 
+ uint8_t cyc_render_palette(int entry) { return ppu.palette[entry & 31] & 0x3F; }
+ 
++/* ---- the frame's own nametables, palette and pattern window ----
++ *
++ * The accessors above read LIVE state, and live state at the end of a frame is
++ * the state the NEXT frame will be drawn from: an NES game writes its tiles, its
++ * palette and its CHR banking in vblank, which is the gap between one frame
++ * finishing and the next starting, so a host callback at a frame boundary sees
++ * the map the previous frame drew. cyc_render_line_* and the background capture
++ * do not have that problem because they are recorded DURING the frame. This is
++ * the same idea for the bytes a host may want to read the frame with.
++ *
++ * Copied at dot 1 of visible line 0 -- after the NMI handler has run, before the
++ * frame has drawn anything -- and only when a host asks for it, so a game that
++ * never enables it does not pay for it and every accessor below is then the
++ * identical live read it already was. */
++static uint8_t s_frame_ciram[4096];
++static uint8_t s_frame_pal[32];
++static uint8_t s_frame_chr[0x2000];
++static size_t  s_frame_ciram_len;
++static bool    s_frame_state_on;
++
++void cyc_render_capture_frame_state(bool enabled)
++{
++    s_frame_state_on = enabled;
++    s_frame_ciram_len = (enabled && hw_cart.info.four_screen) ? 4096 : 2048;
++}
++
++/* From the PPU, at dot 1 of line 0. */
++void cyc_render_capture_frame_state_now(void)
++{
++    if (!s_frame_state_on) return;
++    memcpy(s_frame_ciram, ppu.ciram, s_frame_ciram_len);
++    for (unsigned e = 0; e < 32; e++) s_frame_pal[e] = ppu.palette[e] & 0x3F;
++    for (unsigned i = 0; i < 0x2000; i++) s_frame_chr[i] = cyc_render_chr((uint16_t)i);
++}
++
++uint8_t cyc_render_frame_nametable(uint16_t a)
++{
++    if (!s_frame_state_on) return cyc_render_nametable(a);
++    return s_frame_ciram[(a & 0x3FF) | hw_cart_ciram_a10((uint16_t)(0x2000 | (a & 0xFFF)))];
++}
++
++uint8_t cyc_render_frame_palette(int entry)
++{
++    return s_frame_state_on ? s_frame_pal[entry & 31] : cyc_render_palette(entry);
++}
++
++uint8_t cyc_render_frame_chr(uint16_t a)
++{
++    return s_frame_state_on ? s_frame_chr[a & 0x1FFF] : cyc_render_chr(a);
++}
++
++uint32_t cyc_render_frame_color(int entry)
++{
++    unsigned emphasis = hw_frame_lines[239].mask >> 5;
++    return hw_palette_argb[(cyc_render_frame_palette(entry) & 0x3F) | emphasis << 6];
++}
++
+ uint32_t cyc_render_color(int entry)
+ {
+     unsigned emphasis = hw_frame_lines[239].mask >> 5;
+diff --git a/runner/cyc/cyc_render.h b/runner/cyc/cyc_render.h
+index 8a54396..468819b 100644
+--- a/runner/cyc/cyc_render.h
++++ b/runner/cyc/cyc_render.h
+@@ -87,6 +87,22 @@ uint8_t  cyc_render_palette(int entry);           /* palette RAM $3F00 + entry (
+ /* A palette RAM entry as ARGB, with the emphasis the picture's last line had. */
+ uint32_t cyc_render_color(int entry);
+ 
++/* ---- the frame's own nametables, palette and pattern window ----
++ *
++ * The three accessors above read LIVE state, which at a frame boundary is the
++ * state the NEXT frame will be drawn from: a game writes its tiles, palette and
++ * CHR banking in vblank, so a host callback there sees the previous frame's
++ * map. These read the state the current frame was DRAWN from, captured at dot 1
++ * of line 0. Off until enabled, and then every one of them is the identical live
++ * read, so a game that does not enable this is unaffected.
++ */
++void     cyc_render_capture_frame_state(bool enabled);
++void     cyc_render_capture_frame_state_now(void);     /* from the PPU, at line 0 */
++uint8_t  cyc_render_frame_nametable(uint16_t ppu_addr); /* as cyc_render_nametable */
++uint8_t  cyc_render_frame_palette(int entry);           /* as cyc_render_palette */
++uint8_t  cyc_render_frame_chr(uint16_t ppu_addr);       /* as cyc_render_chr */
++uint32_t cyc_render_frame_color(int entry);             /* as cyc_render_color */
++
+ /* ---- drawing ---- */
+ enum {
+     CYC_TILE_HFLIP  = 1,
+diff --git a/runner/cyc/hw_ppu.c b/runner/cyc/hw_ppu.c
+index 4de4b07..02b6625 100644
+--- a/runner/cyc/hw_ppu.c
++++ b/runner/cyc/hw_ppu.c
+@@ -52,6 +52,10 @@ static inline void capture_line(int sl)
+     l->ctrl = (uint8_t)(ppu.sprite_table << 3 | ppu.bg_table << 4 | ppu.sprite16 << 5);
+     l->mask = (uint8_t)(ppu.greyscale | ppu.show_bg8 << 1 | ppu.show_spr8 << 2 | ppu.show_bg << 3 | ppu.show_spr << 4 |
+                         ppu.emphasis << 5);
++    /* Line 0 is the first dot of a frame the game has just finished preparing,
++     * so it is where the nametables, palette and pattern window that frame will
++     * be drawn from are copied out. Off unless a host enabled it: cyc_render.h. */
++    if (sl == 0) cyc_render_capture_frame_state_now();
+ }
+ 
+ /* Dots an open-bus bit of the PPU's CPU-side data bus holds a 1. */

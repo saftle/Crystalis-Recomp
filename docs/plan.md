@@ -4,9 +4,11 @@
 > with zero game-specific work: it boots, plays its intro and reaches the
 > `CRYSTALIS` title screen with a `START / CONTINUE` menu by frame 2500
 > (research §2). Native coverage is **100%** at boot and in gameplay, from
-> 7,642 seed roots across 18 banks (research §3). A 60-frame boot **and** a full
-> 2,895-frame played session have been co-simulated against MesenCE and **pass**
-> (research §5, §6); item 0's remaining work is a second route.
+> 10,307 seed roots across 21 banks (research §3). A 60-frame boot **and** two
+> full played sessions (2,895 and 14,434 frames) have been co-simulated against
+> MesenCE and **pass** (research §5, §6, §10); item 0's remaining work is a third
+> route. Widescreen is **possible on panning maps** and was wrongly ruled out
+> until the town was measured (research §4.7).
 
 ## Where Things Stand
 
@@ -18,10 +20,15 @@
 - **Board**: mapper 4 (MMC3), 256 KB PRG / 128 KB CHR, horizontal mirroring,
   8 KB battery-backed work RAM. All header-derived; `game.toml` carries a title
   and nothing else (research §1).
-- **Mods**: none. `tools/play_record.sh` captures a played session as a
-  replayable vector; `CRYS_TRACE=1` reports the game's scroll range.
-- **Verification**: none. Nothing about this game is verified against a reference
-  emulator — that is the honest state and the next thing to fix.
+- **Mods**: two ship — the overscan crop, and a wide canvas that is honestly just a
+  wider frame (item 6). `tools/play_record.sh` captures a played session as a
+  replayable vector **and pins the machine with a save state**, so a replay can be
+  *checked* rather than hoped to match; `CRYS_TRACE=1/2/3` reports the game's
+  scroll range, per frame, and per scanline (research §4.7, §16).
+- **Verification**: **co-simulation against MesenCE, and it passes** — a 60-frame
+  boot and two full played sessions, compared on every frame (research §5, §6,
+  §10). The state divergence that remains is understood and invisible (§6.1a,
+  §6.2a).
 - **Upstream**: the engine submodule is **pristine and unmodified** at its pinned
   revision (`2b4fcdb`). `patches/active-patches.md` is empty on purpose.
 
@@ -190,27 +197,96 @@
 
    *No fix is warranted and none ships.*
 
-6. **Widescreen, the Super Mario Bros way — only if it is wanted.**
-   *What is and is not possible is measured in research §4; this item is the one
-   route that could still work.* The nametable cannot supply a wider world here —
-   the horizontal world is 256 columns and `$2400` aliases `$2000` — so the
-   question is whether the game has more world than the nametable holds at all.
+6. **Widescreen — NOT POSSIBLE on this cartridge. Closed, with the measurement.**
+   *Research §4.7 and §4.9 are the record. This item has now been wrong twice, in
+   opposite directions, and both errors were the same one: reading a number the game
+   hands you as a statement about the map.*
 
-   The resident world is 256×480, so a map wider than one screen is almost
-   certainly **not** fully in the nametable; the game writes tiles in as the camera
-   moves. If so, a panning area has genuinely more world than the window shows —
-   but **not in guest state**, because the tiles are not in the nametable yet.
-   Getting them means finding the game's compressed map format in the ROM and
-   reconstructing the world from it, which is what SMB's recomp does (*"re-runs
-   the game's own area parser in isolation and caches the world, because SMB's
-   world does not fit in its nametables"*).
+   **First wrong:** it said the horizontal world is 256 columns, measured on a
+   **2,500-frame boot**, which never reaches a map that pans.
 
-   **First step is one hour of measurement, not code**: establish from a recorded
-   playthrough whether a map is wider than 256 columns at all. Everything above
-   follows from that, and it is cheap to check while item 0 is being done anyway.
-   **Do not start the implementation before item 0** — it would be tuned against a
-   build nobody has checked.
+   **Then wrong the other way**, for far longer: a camera range of
+   **`[-7, 492)`** was read as **499 columns of world**, "about twice the
+   nametable", "the game streams columns through a 256-wide window as the camera
+   moves", and written into this file, `AGENTS.md` and `README.md`. **It was a fact
+   about the camera, not the map.** Three measurements close it:
 
+   | | measurement | reading |
+   |---|---|---|
+   | does the nametable slide? | camera 220 → 180 is 5 tiles of pan; **913 of 1,024** tiles byte-identical, changed columns scattered (6, 14, 22–27, 30) not shifted | a window that slides rewrites columns. This one does not move |
+   | is the picture a shifted copy of itself? | aligns at **exactly +40 px**, the camera delta, at **5.95%** against **27%** at ±1 | the map is whatever the nametable holds |
+   | can the cart address a second page? | `ciram_index()` drops v **bit 10** on reads *and* writes; `HW_MIRROR_HORIZONTAL` takes A10 from bit 11 | **256 columns is a hardware ceiling on every screen** |
+
+   `venv/bin/python3 tools/world_extent.py <a.png> <b.png>` runs the second one, and
+   searches **signed** shifts — the one-sided version of that search is what read as
+   "no peak, so the world is wider" and cost the retraction.
+
+   **The game's own screen builder agrees.** `$C67D`, called from the NMI, is a
+   descriptor-driven VRAM blitter: 32 four-byte entries at `$6200`, tile bytes copied
+   verbatim from battery RAM at `$6000+Y` with `STA $2007`. **No map decoder, no
+   per-frame expansion** — the nametable is a screen drawn once, and the camera pans
+   across it (research §4.10).
+
+   **So the engine's two documented routes both terminate here**, as its
+   `docs/CUSTOM_RENDERER.md` §4 says they would: classic re-expand needs "the game's
+   own nametables already containing more world than the 256-px viewport", and the
+   custom renderer is for when "the game does not have the off-screen content in the
+   nametables". A wide canvas here can only be a wider frame around the same 256
+   columns, which is the pillarbox the engine already draws.
+
+   **What carries forward, none of it wasted:** the overscan **crop** ships and is
+   independent. The composite renderer, the seam gate and the measured 248×222
+   geometry are the reference for any future cart — see item 6b, the only one of
+   this still open.
+
+   **The world cache is gone, and its removal is the third retraction of item 6.**
+   It was a 160-column world tile cache anchored on the camera (`camx >> 3`),
+   built to stand in for "the part of the map the 32-column window is not holding"
+   — the premise the table above disproves. Because the camera **wraps** (145 → 236
+   → 505), that anchor took ~64 values for 32 physical columns: the same column was
+   cached at two world positions, and the margins showed real map tiles at the
+   wrong offset. Correct assets, wrong location, a different area after the next
+   pan. `crystalis.widescreen` now presents the game's own 248×222 box centred with
+   backdrop either side, which is what a wide canvas honestly is when the map is
+   one nametable wide.
+
+   **Closed also:** "which other areas pan" no longer matters. The town pans, the
+   cave does not (its camera is 0 for all 501 frames from 2,000 to 2,500), and no
+   screen can exceed 256 columns anyway.
+
+6b. **The seam gate still disagrees on most frames, and the cause is NOT
+    established.** *Open. Everything below this line was measured with a
+    cross-check harness written in Python that turned out to have a bug, so it is
+    kept only as a record of what was ruled out, not as a diagnosis.*
+
+   **What the host's own C code says.** After `patches/001-frame-state-capture.patch`
+   fixed the frame-state staleness, and with the world cache removed, the seam gate
+   over 2,701 frames of `tas/vectors/crys_town_right.input` declines 2,117 frames with
+   a **mean seam diff of 9,181 px** over the judged map rows. On a frame where the
+   map has been stable the same path reconstructs the playfield at **0.3% wrong**
+   (frame 2550). So the reconstruction is right some frames and badly wrong on most,
+   and nothing yet says why.
+
+   **Ruled out, with the instrument that ruled it out:**
+   - the map being a frame stale — that was real, it is the engine patch, and it is fixed;
+   - the attribute layout — textbook, settled against the boot control at 0.00%;
+   - CHR banking moving mid-frame — 8 bytes at a fixed address, dot 6 of every
+     visible line: lines 0–231 identical;
+   - the palette being stale — 0 of 8 capture colours present in palette RAM marks a
+     **fade**, and `tools/nes_palette.py` is how that is told from a bug.
+
+   **Not ruled out.** A **per-line vertical scroll record** disagreement is still the
+   leading candidate: `cyc_render_line_scroll_y()` reports the status-bar band at
+   world y 179–187 and then 2, i.e. inside the playfield's own rows rather than the
+   HUD's, which is plainly wrong. The earlier "+3 coarse rows on 144 of 192
+   playfield lines" figure came from decoding `ppu.vbus` at the wrong pipeline
+   point and should not be cited again.
+
+   **The lesson that outranks the item:** a cross-check written in a second language
+   is a second implementation, and it carries its own bugs. It produced a
+   confident, wrong, load-bearing answer here twice. Score with the instrument that
+   ships, and cross-check by *looking at the pictures* — the two side-by-side PNGs
+   settled in an afternoon what three scripts did not.
 7. ~~**Input reaching the guest**~~ — **DONE.** Two recorded playthroughs, 84
    and 712 input steps, reaching the title menu, character creation, a dungeon, a
    shop, a save, a death and a reload. Research §6.
@@ -228,21 +304,46 @@
    in one run because it logs what the **guest** read, so a press consumed by a
    host overlay never enters the vector at all.
 
+8. **How long does an anchored replay stay the same machine?** *Open, and new.
+   The tooling exists and the gate goes green; what is unmeasured is the
+   horizon.* Research §16, `tools/state/README.md`.
+
+   `tools/play_record.sh` now writes a save state at `CRYS_ANCHOR` (default 2400)
+   and `tools/state/state_check.py` asks whether a replay loaded from it came back
+   to the same machine. **Measured: three captures, 0 differing guest bytes at 9
+   frames past the anchor** (§16.2), with the APU chunk's 13–14 bytes the only
+   difference.
+
+   **Three captures at one gap is not a horizon, and every one of them anchored on
+   the title screen.** The sibling project found the onset is *content-dependent* —
+   a scripted capture drifted where a played session had not, at the same gap — so
+   do not write a frame count down.
+
+   *What would close it:* anchor inside the dungeon and the town rather than on
+   the title screen, and sweep `CRYS_ANCHOR_PROBE` until the guest chunks diverge.
+   Two captures differing in **content** is the experiment; two of the same capture
+   at different gaps only re-measures the lag. Note the probe cannot reach the
+   clean window reliably — writing a state costs the window 3–5 frames — so this is
+   a curve, not a threshold.
+
+   *Also open, and worth the same caution:* whether the windowed/headless
+   divergence AGENTS.md records as open and unattributed is what a drifting
+   `DRIFTED` would be made of. This item measures it; it does not explain it.
+
 ## Explicitly Not Started, and Why
 
 Stated here so their absence reads as a decision rather than an omission.
 
-- **Mods, generally.** None ship. What is possible on this cartridge is measured
-  in research §4; item 6 is the one open route. The sibling project wrote its
-  three mods against a build whose accuracy was already established, and each one
-  needed re-derivation from the ROM rather than from the previous project — so a
-  mod written before item 0 would be tuned against a build nobody has checked.
+- **Mods, generally.** One ships — the overscan crop — and item 6 is the one open
+  route. What is possible on this cartridge is measured in research §4; a wide
+  canvas is possible on panning maps, and the sibling project's compositor is
+  worth reading before writing any of it, but its game-specific findings are for a
+  *different* cartridge and are not inherited.
 - **`tools/blargg/`, `tools/widescreen/`, `tools/flicker/`.** Port when something
   needs them — `tools/widescreen/` in particular is the sibling's game-specific
-  analysis for a *different* cartridge and would need rewriting, not copying.
-  `tools/play_record.sh` **is** ported; the harnesses worth porting next are
-  `tools/tas/` and `tools/frame_gen/` (item 0) and `tools/dis65.py` (needed the
-  moment an address has to be confirmed).
+  analysis for a *different* cartridge and would need rewriting, not copying, so
+  the right move is to read its `src/sdb_host_extras.c` and re-derive. **Ported:**
+  `tools/play_record.sh`, `tools/tas/`, `tools/frame_gen/` and `tools/dis65.py`.
 - **Battery in `game.toml`.** It is not a `game.toml` key. The header drives it.
 
 ## Key References

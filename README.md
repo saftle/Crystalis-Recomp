@@ -108,14 +108,17 @@ accurate hardware timing.
 
 **Not done, in order of how much it matters:**
 
-- **Verification covers one playthrough, and its state is not byte-exact past
-  frame ~1980.** The gate **passes**: over 2,895 recorded frames the two sides look
-  identical and CIRAM stays within 16 bytes on 97.7% of frames, and the documented
-  RNG risk did **not** materialise. But the byte state does diverge permanently in
-  that second half — every class of it is understood and none of it is visible,
-  which is not the same as correct ([`docs/research.md` §6.5](docs/research.md)).
-- **Input is untested.** Whether the title menu accepts a button press has not
-  been checked.
+- **Verification covers two playthroughs, and its state is not byte-exact over
+  them.** The gate **passes**: over 2,895 recorded frames the two sides look
+  identical and CIRAM stays within 16 bytes on 97.7% of frames; a second,
+  14,434-frame route (shop, save, death, restart) agrees to a median of 15
+  differing pixels over 1,085 gameplay frames. The documented RNG risk did **not**
+  materialise. But the byte state does diverge progressively from frame ~215 —
+  every class of it is understood and none of it is visible, which is not the
+  same as correct ([`docs/research.md` §6.5](docs/research.md)).
+- **Input reaches the guest, by measurement rather than by inspection.** Two
+  recorded sessions, reaching the title menu, naming, a dungeon, a shop, a save,
+  a death and a reload ([`docs/research.md` §6](docs/research.md)).
 - **100% native coverage, and that is barely a speed result.** Seeds took it from
   5.9% to 100% — worth 4.9%, because the PPU is the bottleneck and always was.
   What they really bought is *hookability*: a mod hook only exists in recompiled
@@ -123,14 +126,20 @@ accurate hardware timing.
   Seeding from a boot is not enough — boot-only roots and the playthrough's
   overlapped by exactly one address.
   [`docs/research.md` §3](docs/research.md).
-- **One display mod: an overscan crop.** `crystalis.overscan-crop` is off by
-  default and presents the game's own 248×222 rectangle of the picture instead of
-  all 256×240 — what an emulator's overscan removal does. Nothing can show this
-  cart *more*: the world is 256 columns wide and the PPU always generates 256×240.
-  The rectangle is asymmetric because the right margin does not exist — the
-  game's box closes on the last column. What is and is not possible is in
-  [`docs/research.md` §4](docs/research.md); what is still open is in
-  [`docs/plan.md`](docs/plan.md).
+- **One display mod ships, and a wide canvas is not possible on this cartridge.**
+  The `crystalis.overscan-crop` package is off by default and presents the game's
+  own 248×222 rectangle of the picture instead of all 256×240 — what an emulator's
+  overscan removal does. The rectangle is asymmetric because the right margin does
+  not exist: the game's box closes on the last column. A **wide canvas** is a
+  separate question, and the answer here is **no**: the town's frame is a pure
+  +40 px shift of itself across 40 px of camera travel, so the map is exactly one
+  nametable wide, and `ciram_index()` drops the horizontal page bit on reads and
+  writes, so 256 columns is a hardware ceiling on every screen. It was ruled out
+  once for the wrong reason (a boot, which does not pan) and then un-ruled-out for
+  a worse one (a camera range, which states nothing about the map). Measurements,
+  including both corrections, in [`docs/research.md` §4](docs/research.md); the
+  engine question a widescreen feature would still need answered is
+  [`docs/research.md` §4.11](docs/research.md).
 
 ---
 
@@ -167,13 +176,13 @@ are fine; bulk game bytes are not.
 | `external/mesence/` | MesenCE, the reference emulator. Fetched at setup, gitignored |
 | `roms/` | Your ROM goes here (gitignored) |
 | `docs/` | [`research.md`](docs/research.md) (the measurements), [`plan.md`](docs/plan.md) (what is open) |
-| [`src/crys_host_extras.c`](src/crys_host_extras.c) | **The only game-specific C in the tree** — the playthrough recorder and a scroll diagnostic |
-| [`mods/packages/`](mods/packages/) | Empty. No mod ships for this cart |
-| [`tools/play_record.sh`](tools/play_record.sh) | Plays the game in a window and records the session as a replayable vector |
+| [`src/crys_host_extras.c`](src/crys_host_extras.c) | **The only game-specific C in the tree** — the overscan crop, the playthrough recorder, and the `CRYS_TRACE` scroll diagnostic (summary / per frame / per scanline) |
+| [`mods/packages/`](mods/packages/) | One package: `crystalis.overscan-crop`, off by default — the game's own 248×222 rectangle, measured |
+| [`tools/play_record.sh`](tools/play_record.sh) | Plays the game in a window and records the session as a replayable vector **plus a save state**, so the capture pins the machine and a replay can be checked |
+| [`tools/state/`](tools/state/) | Takes that save state out of a running window, and compares a replay against it |
 | `tools/tas/` | The co-simulation harness — `run_tas.py`, `diff_tas.py`, `cycframe.py`, the vector converters |
 | `tools/frame_gen/` | MesenCE frame export and the oracle Lua probes |
 | `tools/compare_frames.py` | Palette-index frame comparison (informational only) |
-| `tools/play_record.sh` | Play in a window, record the session as a replayable vector |
 | `venv/` | The interpreter for everything in `tools/` — Pillow + numpy |
 | `tas/vectors/` | Recorded input vectors — including `crys_playthrough.input`, the 2,895-frame played session the co-simulation result is reproducible from |
 | `build-cycle/` | The build. Gitignored; holds the per-instruction generated C and `nes_game` |
@@ -185,14 +194,15 @@ Crystalis Recomp/
 ├── roms/                          # your ROM goes here (gitignored)
 ├── src/
 │   ├── game.toml                  # recompiler config (title only, for now)
-│   └── crys_host_extras.c         # playthrough recorder + scroll diagnostic
+│   └── crys_host_extras.c         # overscan crop, recorder, scroll diagnostic
 ├── external/
 │   ├── nesrecomp/                 # engine (pinned submodule, pristine)
 │   ├── recomp-ui/                 # launcher + in-game menu (pinned submodule)
 │   └── mesence/                   # MesenCE oracle (gitignored, fetched at setup)
-├── mods/packages/                  # empty — no mod ships yet
+├── mods/packages/                  # crystalis.overscan-crop (off by default)
 ├── tools/
-│   └── play_record.sh             # play in a window, record the session
+│   ├── play_record.sh             # play in a window, record the session
+│   └── state/                     # save-state anchors: pin the machine, not just the inputs
 ├── tas/vectors/                   # recorded input vectors
 ├── build-cycle/                   # the build (gitignored)
 ├── patches/                       # engine patches — none, deliberately
@@ -222,6 +232,8 @@ Crystalis Recomp/
 | `--frame-shift N` | `diff_tas.py` only: pin the **state** alignment instead of measuring it |
 | `--pic-tol N` | `diff_tas.py` only: the per-channel RGB tolerance for the picture layer (default 64) |
 | `--record-input FILE` | records the played session to FILE as a replayable `--input` vector |
+| `--load-state FILE` | start from a save state and **continue at the frame it carries**, so `--frames` stays the total |
+| `--save-state N:FILE` | write one **after** frame N ran — the header records N+1, so window frame F is `--save-state F-1` |
 | `--save-file FILE` | headless battery-save persistence. A bare headless run saves nothing |
 | `--align 0-3` | snapshot alignment |
 

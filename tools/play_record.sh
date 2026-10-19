@@ -22,9 +22,49 @@
 #   repro.input   the recorded vector, replayable with `nes_game --input`
 #   trace.log     CRYS_TRACE=1, including the game's scroll range
 #   w_*.png       a screenshot every CRYS_SHOT_EVERY frames, AS THE WINDOW SHOWS
+#   mods/         a private snapshot of the mod catalog, so a replay does not
+#                 read build-cycle/mods -- which the window uses and cannot be
+#                 pointed away from, and the headless host ignores without
+#                 --mods-root. Without this the anchored replay is not the same
+#                 configuration as the capture (see the pin below).
+#   state.bin     a save state at CRYS_ANCHOR, so the run can be REPLAYED rather
+#                 than merely re-executed
+#   probe.bin     a second save state, CRYS_ANCHOR_PROBE frames later: the machine
+#                 the replay has to come back to, as a file to compare
+#   anchor.json   the frame numbers, so nothing downstream recomputes them
+#   anchor.log    what the anchor helper had to say
 #
 # Then it prints the headless replay command, which is the useful half: the
 # window is for finding the artifact, the replay is for measuring it.
+#
+# WHY THERE IS A SAVE STATE AND NOT ONLY A VECTOR
+# ------------------------------------------------
+# This game is random -- dungeons and loot placement come out of an RNG in RAM --
+# and a vector does not carry a run, it carries the INPUTS to one. AGENTS.md's
+# standing warning is that a headless replay of a recorded windowed vector may not
+# reproduce it ("Do not assume a headless replay of a windowed capture reproduces
+# it"), and this repo has never re-derived that finding, so a replay is something
+# to re-measure rather than to trust.
+#
+# A save state pins the whole machine at one frame -- CPU, RAM, PPU, mapper, APU,
+# the host's frame counter, the mods' records -- so the game's RNG, which is
+# ordinary guest RAM, is pinned with the rest. Loading it makes the headless
+# replay BE the windowed run from that frame on.
+#
+# VERIFIED HERE, so neither half of this is an assumption. The engine side,
+# headlessly: `--save-state 59` records frame 60 (the flag saves AFTER frame M
+# ran) and `--load-state` plus two more frames is byte-identical to never
+# stopping. The gate side, through a window: three captures anchored at 2400 came
+# back at window frames 2403, 2405 and 2405 -- the frame you ask for is not the
+# frame you get, and not by a constant either -- and a replay loaded from each,
+# probed 9 frames on, matched its window byte for byte in EVERY guest and mod
+# chunk. THREE captures, ONE gap, all on the title screen: do not read 9 as a
+# horizon or 2400 as a good frame. See tools/state/README.md.
+#
+# What it does not give you: everything BEFORE the anchor is still a different
+# run, and our own mods put nothing in the save state (CycHostExtras has no
+# savestate hook and src/crys_host_extras.c registers none), so a mod's own
+# records arrive empty and rebuild over the first frame or two.
 #
 # Environment knobs, all optional:
 #
@@ -33,7 +73,96 @@
 #   CRYS_SHOT_EVERY PRESENT every N frames          (default 10)
 #   CRYS_SCALE      window scale for the capture    (default 1; raise to 2 if
 #                   272x256 is awkward to play; the PNGs get ~4x the bytes)
+#                   This is a real parameter of the capture, not a nudge: the
+#                   window's config is written from scratch per run (see below)
+#                   rather than derived from build-cycle/config.ini, so nothing
+#                   the launcher or the in-game menu does can change a later
+#                   capture behind your back.
 #   CRYS_FRAMES     frame cap, used only when CRYS_UNLIMITED=0 (default 2000)
+#   CRYS_VECTOR     replay a recorded `--input` schedule through the WINDOW
+#                   instead of waiting for a human (default: off, play it
+#                   yourself). The window is where a capture has to be made
+#                   (AGENTS.md: a headless replay may be a different machine), so
+#                   an unattended capture has to be a WINDOWED one -- and this is
+#                   also how the anchor is checked without a person in the loop.
+#
+#                     CRYS_VECTOR=tas/vectors/crys_playthrough.input \
+#                     CRYS_ANCHOR=2600 tools/play_record.sh anchor-check 2900
+#
+#                   Unlike --virtual-pad this does NOT go through the bindings:
+#                   cyc_host_window_replay writes the NES controller bytes
+#                   directly, so Player1Source is irrelevant here. That is what
+#                   makes it usable for a gate; a --virtual-pad replay needs
+#                   Player1Source = 2 or the guest sees nothing at all.
+#   CRYS_TCP        port for the host's debug server, so a tap can sample the
+#                   RUNNING WINDOW's RAM (default: off unless CRYS_ANCHOR is on).
+#                   The windowed host has no --frame-log -- that is the headless
+#                   host -- so capturing RAM where it was made means asking the
+#                   live window over this port. Worth it whenever the question is
+#                   about machine state: a headless replay of this vector may be
+#                   a DIFFERENT machine (see the replay note this script
+#                   appends), so a diff taken there may be a diff of the wrong
+#                   thing.
+#   CRYS_ANCHOR      frame to write state.bin at (default 2400; 0 = off).
+#                   2400 is not arbitrary: the title screen and its START cursor
+#                   are up from ~2200 (docs/research.md §2), so it is early enough
+#                   to pin the machine before the interesting part and late
+#                   enough that input can do something at all. Lower it to study
+#                   the intro, higher it to shorten the anchored tail.
+#                   The frame you ASK for is not the frame you GET: the window
+#                   dispatches the request on a later host loop than the ping
+#                   that preceded it. anchor.json holds the frame the server
+#                   reported, and every later number is derived from that one.
+#   CRYS_ANCHOR_PROBE  frames after the anchor to take a SECOND save state at, so
+#                   the anchor can be CHECKED rather than merely taken.
+#                   DEFAULT 0 (off) -- a measured choice on the sibling project,
+#                   not laziness: two save states cannot be taken a few frames
+#                   apart on a 16.6 ms host loop, so a probe may never reach the
+#                   window where the machines still agree. A check that reports
+#                   drift every single time is not a gate, it is noise, and a
+#                   capture that prints a red verdict by default teaches you to
+#                   ignore it.
+#
+#                   Turn it on when the drift is the question:
+#                     CRYS_ANCHOR_PROBE=9 tools/play_record.sh name
+#
+#                   It is a state and not a RAM dump because a dump cannot be
+#                   labelled honestly: `ping` then `read_ram` is two round trips
+#                   inside a 16.6 ms frame, so the RAM belongs 2-3 frames past
+#                   the label. A save state REPLIES with the frame it saved at,
+#                   so both frame numbers are authoritative.
+#   CRYS_ANCHOR_PORT  port for the anchor helper (default 9091).
+#                   ONE CLIENT AT A TIME: the host's debug server holds a single
+#                   connection (cyc_tcp.c: s_client), so this cannot share a port
+#                   with a RAM tap. If CRYS_TCP is set, that port is used and you
+#                   get a warning; run the tap after the anchor has been taken,
+#                   or give the anchor its own port here.
+#   CRYS_EXTRA      any other nes_game flags for the WINDOWED run, e.g.
+#                   CRYS_EXTRA="--crop game"
+#                   Passed through verbatim, and appended to EVERY printed
+#                   replay command. That second half is the point, and it is not
+#                   a convenience: a capture and the run measured from it that
+#                   differ by a flag nothing printed are two machines for a
+#                   reason you cannot see. It is how a flag reaches a capture at
+#                   all without a config file -- the in-game menus are mouse
+#                   widgets no script can drive, and pointing --config at an ini
+#                   you have to keep somewhere is how a capture ended up
+#                   silently falling back to build-cycle/config.ini's
+#                   WindowScale = 3, the measured slow-motion case.
+#
+#                   Split on whitespace, so a flag whose value contains a space
+#                   cannot be passed this way. Later wins: extras are appended
+#                   after this script's own flags, so an extra can override one.
+#                   --ram-init is REFUSED here -- a capture taken with anything
+#                   but zeros cannot be replayed (see below), and letting an
+#                   extra change it would produce exactly that silently.
+#
+#                   Not a cheat interface, though it is shaped like one: this
+#                   cartridge has no cheat engine and no --cheat flag, and the
+#                   stock engine at the pinned revision has no notion of either.
+#                   Anything the binary does not recognise stops it with
+#                   "unknown argument" and exit 2, which surfaces here as "no
+#                   vector written".
 #   CRYS_LAUNCHER   1 keeps the recomp-ui launcher; 0 skips it  (default 0)
 #   CRYS_UNCAPPED   1 runs as fast as the machine can   (default 0, frame-paced)
 #
@@ -65,6 +194,73 @@ SHOT_EVERY="${CRYS_SHOT_EVERY:-10}"
 SCALE="${CRYS_SCALE:-1}"
 LAUNCHER="${CRYS_LAUNCHER:-0}"
 UNCAPPED="${CRYS_UNCAPPED:-0}"
+VECTOR="${CRYS_VECTOR:-}"
+TCP="${CRYS_TCP:-}"
+EXTRA="${CRYS_EXTRA:-}"
+
+# --ram-init is refused in CRYS_EXTRA, and that is the sharpest trap in this
+# script rather than a policy. The recording takes `--ram-init zeros` and the
+# replay MUST take it too: Crystalis rolls its dungeons and loot from an RNG in
+# RAM, so a capture under any other power-on pattern is a capture that cannot be
+# reproduced -- and the failure is not an error, it is a run that looks fine.
+# Extras are appended last and so can override a flag above; this is the one
+# override that must not exist.
+case " $EXTRA " in
+    *" --ram-init "*|*" --ram-init="*)
+        echo "play_record: CRYS_EXTRA must not carry --ram-init. This script" >&2
+        echo "             passes --ram-init zeros and a replay has to match it;" >&2
+        echo "             Crystalis rolls its dungeons and loot from an RNG in" >&2
+        echo "             RAM, so a capture taken any other way does not" >&2
+        echo "             reproduce. Run the capture under the default." >&2
+        exit 2 ;;
+esac
+
+# The anchor. Note the `-` and not `:-`, because CRYS_ANCHOR=0 has to mean "no
+# state" and ${VAR:-default} fires on an empty string as well as an unset one,
+# so it would silently capture a state anyway.
+ANCHOR="${CRYS_ANCHOR-2400}"
+ANCHOR_PROBE="${CRYS_ANCHOR_PROBE-0}"
+ANCHOR_PORT="${CRYS_ANCHOR_PORT:-9091}"
+
+for kv in "CRYS_ANCHOR:$ANCHOR" "CRYS_ANCHOR_PROBE:$ANCHOR_PROBE" "CRYS_ANCHOR_PORT:$ANCHOR_PORT"; do
+    case "${kv#*:}" in
+        ''|*[!0-9]*)
+            echo "play_record: ${kv%%:*} wants a whole number, got '${kv#*:}'" >&2
+            exit 2 ;;
+    esac
+done
+
+# One debug server, one client at a time (cyc_tcp.c). Sharing a port with a RAM
+# tap would have them fight over the socket, and the loser is whichever one the
+# project notices least -- so say it rather than let it look like a flaky tap.
+if [ "$ANCHOR" != "0" ] && [ -n "$TCP" ] && [ "$TCP" != "$ANCHOR_PORT" ]; then
+    echo "    note: CRYS_TCP=$TCP is also the anchor's port. The host's debug"
+    echo "          server holds ONE connection, so a RAM tap cannot run"
+    echo "          alongside the anchor. Start the tap after the anchor is"
+    echo "          taken, or set CRYS_ANCHOR_PORT to something else."
+fi
+# A fixed-length run knows its own length, so an anchor past the end is caught
+# here rather than reported as a failure after a capture that was perfectly
+# good. UNLIMITED cannot know, so it is left to the helper's exit code.
+# This runs BEFORE the port defaulting below: zeroing ANCHOR after TCP had been
+# assigned leaves a listening socket and a "start a RAM tap here" prompt for a
+# run that has no anchor to take.
+if [ "$ANCHOR" != "0" ] && [ "$UNLIMITED" != "1" ] && [ "$ANCHOR" -ge "$FRAMES" ]; then
+    echo "play_record: CRYS_ANCHOR=$ANCHOR is past the end of a $FRAMES-frame run," >&2
+    echo "             so there would be no anchor. Lower it, raise the frame" >&2
+    echo "             count, or CRYS_ANCHOR=0 to stop asking." >&2
+    ANCHOR=0
+fi
+
+# The anchor needs the debug server, so it gets a port. Only then: with
+# CRYS_ANCHOR=0 the window must not open a port it never used to, or "no anchor"
+# quietly becomes "a listening socket nobody is using".
+if [ "$ANCHOR" != "0" ] && [ -z "$TCP" ]; then TCP="$ANCHOR_PORT"; fi
+
+if [ -n "$VECTOR" ] && [ ! -f "$VECTOR" ]; then
+    echo "play_record: CRYS_VECTOR names no file: $VECTOR" >&2
+    exit 2
+fi
 
 # --uncapped is rejected by the engine unless --exit-after is positive, so the
 # two are mutually exclusive. Fail here rather than let the run die with a
@@ -93,7 +289,42 @@ mkdir -p "$OUT"
 # Clear only what this script writes, so re-running the same name cannot leave
 # last run's screenshots interleaved with this one's -- a half-old, half-new
 # frame sequence is worse than either, because it looks like a real artifact.
-rm -f "$OUT"/w_*.png "$OUT"/trace.log "$OUT"/repro.input
+# The anchor files are in the same line for the same reason and more sharply: a
+# leftover state.bin replays as this run's anchor and answers questions about a
+# session that is gone.
+rm -f "$OUT"/w_*.png "$OUT"/trace.log "$OUT"/repro.input \
+      "$OUT"/state.bin "$OUT"/probe.bin "$OUT"/replay.bin \
+      "$OUT"/anchor.json "$OUT"/anchor.log
+
+# PIN THE MOD CATALOG, or the anchor gate can never go green.
+#
+# The two hosts disagree about mods in a way that is invisible until it is not:
+# the WINDOW reads <exe dir>/mods unconditionally and with no way to point it
+# anywhere else (cyc_sdl.c: exe_path(mods, ...), no flag), while the HEADLESS
+# host reads nothing at all unless it is given --mods-root (cyc_session.c: `if
+# (!root) return true;`). So a windowed capture runs with whatever
+# build-cycle/mods/state.toml selects, and the replay command this script prints
+# -- which had no --mods-root -- runs with NO mods.
+#
+# Measured, not argued: with the widescreen feature on, the window's state is
+# 449508 bytes and a bare replay's is 326548, because the windowed state carries
+# a 122952-byte `MOD ` chunk (`cyc.background`) that the replay has no source
+# for. state_check.py reports that as DIFFERENT SIZE, every run, forever -- a red
+# that means "these two were not configured alike" and is read as "the anchor
+# drifted".
+#
+# So snapshot the catalog and put THAT on the replay. build-cycle/mods is shared
+# mutable state: a replay that read it live would change meaning the moment
+# anyone flipped a feature, which is the same trap as re-running this script over
+# one capture's screenshots. Only snapshot it if there is a catalog: a
+# nonexistent --mods-root is an error, and a capture with no mods must replay
+# with no --mods-root.
+MODS_ARG=""
+if [ -d build-cycle/mods ]; then
+    rm -rf "$OUT/mods"
+    cp -a build-cycle/mods "$OUT/mods"
+    MODS_ARG="--mods-root $OUT/mods"
+fi
 
 # PIN THE RESOLUTION, or the screenshots make the game run in slow motion.
 #
@@ -105,20 +336,52 @@ rm -f "$OUT"/w_*.png "$OUT"/trace.log "$OUT"/repro.input
 # generated per emulated frame. It also gets worse as the run goes on, because
 # the dirty-page writeback queue fills.
 #
-# At 1x the same shot is affordable. So this derives a config that pins the
-# display keys and changes nothing else -- in particular Player1Source, because
-# player 1 is the KEYBOARD and player 2 is the controller: a config that loses
-# that records the whole session on port 2, and the run looks like it worked.
-if [ -f build-cycle/config.ini ]; then
-    sed -e "s/^WindowScale = .*/WindowScale = $SCALE/" \
-        -e 's/^Fullscreen = .*/Fullscreen = 0/' \
-        -e 's/^VSync = .*/VSync = 0/' \
-        build-cycle/config.ini > "$OUT/config.ini"
-else
-    echo "play_record: build-cycle/config.ini not found -- run ./build_and_run.sh once" >&2
-    echo "             first so the window has written its defaults." >&2
-    exit 1
-fi
+# At 1x the same shot is affordable.
+#
+# THE CONFIG IS WRITTEN FROM SCRATCH, NOT DERIVED. This used to be
+#   sed ... build-cycle/config.ini > "$OUT/config.ini"
+# which pinned three keys and inherited every other one -- and build-cycle/
+# config.ini is owned by the launcher, which rewrites it, and by the in-game menu
+# (cyc_sdl.c: save_settings on exit and on every menu change). So a capture
+# silently depended on shared mutable state that nothing in the capture recorded.
+# Toggle LinearFilter in the launcher once and every LATER capture is a different
+# picture, for a reason that has nothing to do with the game -- and CRYS_SCALE
+# being a parameter of the capture is exactly the claim this undoes.
+#
+# On this checkout the derived config was worse than theoretical: the shipped
+# build-cycle/config.ini carries WindowScale = 3, Fullscreen = 1 and
+# HdPackEnabled = 1. The first two the sed corrected; the third it did not know
+# about, and it is the one that changes the captured image directly -- an HD
+# texture pack present on the machine would have altered every capture.
+#
+# So every key the capture depends on is pinned here, explicitly, and nothing is
+# inherited. What is NOT listed -- Player1Source and the bindings -- comes from
+# cyc_bindings_default (cyc_input.c), which is already the arrangement the old
+# derivation was preserving: source[0] = 1, source[1] = 2, player 1 on the
+# KEYBOARD, A=Z B=X Select=\ Start=Return arrows. Losing Player1Source was the
+# trap here -- a config without it records the whole session on port 2 while the
+# guest sees nothing -- and it cannot happen now, because the default IS 1.
+#
+# NO VSync KEY, and that is not an oversight. There is no VSync setting at this
+# engine pin: grep finds `VSync` nowhere in runner/cyc/, only in SDL2's own
+# headers. The old sed carried a line for it that never matched a key, so it
+# pinned nothing and looked like it had. Do not add it back on the assumption
+# that a line in a file is a setting -- check cyc_settings.c.
+#
+# The file you find in tmp/<name>/ afterwards is LONGER than this: the host saves
+# the whole settings set on exit, so these pins sit at the top and every default
+# the host filled in is spelled out below them. That is worth having -- the
+# capture then records the complete machine it was made on, rather than the
+# handful of keys somebody remembered to pin. It is also why this script no
+# longer requires build-cycle/config.ini to exist at all.
+cat > "$OUT/config.ini" <<EOF
+[Display]
+WindowScale = $SCALE
+Fullscreen = 0
+IntegerScale = 0
+LinearFilter = 0
+HdPackEnabled = 0
+EOF
 
 if [ "$UNLIMITED" = "1" ]; then
     echo "=== $NAME: UNLIMITED (no --exit-after) ==="
@@ -126,9 +389,26 @@ else
     echo "=== $NAME: $FRAMES frames ==="
 fi
 echo "    vector  -> $OUT/repro.input"
+if [ "$ANCHOR" != "0" ]; then
+    if [ "$ANCHOR_PROBE" = "0" ]; then
+        echo "    anchor  -> $OUT/state.bin at frame $ANCHOR (no probe: CRYS_ANCHOR_PROBE=0)"
+    else
+        echo "    anchor  -> $OUT/state.bin at frame $ANCHOR, probe +$ANCHOR_PROBE"
+    fi
+fi
 echo "    trace   -> $OUT/trace.log"
 echo "    shots   -> $OUT/w_<frame>.png (every $SHOT_EVERY)"
-echo
+if [ "$ANCHOR" != "0" ]; then
+    echo "    tcp     -> 127.0.0.1:$TCP (the anchor helper; it connects and waits)"
+elif [ -n "$TCP" ]; then
+    echo "    tcp     -> 127.0.0.1:$TCP (the window's debug server)"
+    echo
+    echo "One client at a time. This repo has no RAM tap yet, so connect with"
+    echo "your own client; the protocol is JSON lines, one object per command"
+    echo "(external/nesrecomp/runner/cyc/cyc_tcp.h, and the sibling project's"
+    echo "tools/cheats/ram_tap.py is a working one)."
+    echo
+fi
 echo "Play. Close the window (or let --exit-after stop it) when you have it."
 echo
 if [ "$UNLIMITED" = "1" ]; then
@@ -161,6 +441,50 @@ ARGS=( "$ROM"
   --present-out "$OUT/w_" --present-every "$SHOT_EVERY" )
 if [ "$UNLIMITED" != "1" ]; then ARGS+=( --exit-after "$FRAMES" ); fi
 if [ "$UNCAPPED" = "1" ]; then ARGS+=( --uncapped ); fi
+if [ -n "$TCP" ]; then ARGS+=( --tcp "$TCP" ); fi
+# --window-input, not --virtual-pad: the first writes the NES controller bytes
+# through cyc_host_window_replay, so it needs no bindings and no physical pad.
+# The second injects SDL events and would be dropped by a keyboard-bound port 1.
+if [ -n "$VECTOR" ]; then
+    ARGS+=( --window-input "$VECTOR" )
+    echo "    vector  -> $VECTOR (played through the window, unattended)"
+    echo
+fi
+
+# Extras LAST, so an explicit one can override a default this script chose.
+# Split on whitespace into an array rather than word-splitting a string in place,
+# so a glob in a path is not expanded and an empty value adds nothing at all.
+EXTRA_CONT=""
+if [ -n "$EXTRA" ]; then
+    read -ra EXTRA_ARGV <<< "$EXTRA"
+    ARGS+=( "${EXTRA_ARGV[@]}" )
+    # And the same string, leading-space-prefixed, for the replay commands below.
+    EXTRA_CONT=" $EXTRA"
+    echo "    extra   -> $EXTRA"
+    echo
+fi
+
+# The anchor helper starts FIRST and waits for the port, so the two do not have
+# to be started in a particular order -- and starting it first is what makes the
+# anchor land early enough to be worth having. It holds the host's single TCP
+# client slot until it has what it asked for, which is why it cannot share a port
+# with a RAM tap.
+ANCHOR_PID=""
+if [ "$ANCHOR" != "0" ]; then
+    # venv/bin/python3, not bare python3: one interpreter for tools/ (AGENTS.md).
+    if [ ! -x venv/bin/python3 ]; then
+        echo "play_record: venv/bin/python3 not found -- run ./setup.sh once" >&2
+        echo "             first, or set CRYS_ANCHOR=0 to capture without an" >&2
+        echo "             anchor." >&2
+        exit 1
+    fi
+    venv/bin/python3 tools/state/state_anchor.py --port "$TCP" --frame "$ANCHOR" \
+        --probe "$ANCHOR_PROBE" --out "$OUT" > "$OUT/anchor.log" 2>&1 &
+    ANCHOR_PID=$!
+    # If the script dies now the helper would outlive it and keep the port, so
+    # the trap is armed before the wait rather than after it.
+    trap 'kill "$ANCHOR_PID" 2>/dev/null || true' EXIT
+fi
 
 set +e
 CRYS_TRACE=1 NESRECOMP_NO_LAUNCHER=$( [ "$LAUNCHER" = "1" ] && echo 0 || echo 1 ) \
@@ -168,9 +492,63 @@ CRYS_TRACE=1 NESRECOMP_NO_LAUNCHER=$( [ "$LAUNCHER" = "1" ] && echo 0 || echo 1 
 RC=$?
 set -e
 
+# Collect the anchor. `wait` reports the helper's exit status, which is 0/1/2/3
+# and each means something different (see state_anchor.py) -- so it is captured,
+# not tested for truthiness: 3 is a state that exists and was never verified,
+# which is not the same as no state, and collapsing the two is how a capture
+# ends up quoting a replay that cannot be trusted.
+ANCHOR_RC=0
+A_FRAME=""; P_FRAME=""; P_MEM=""; STATE_BYTES=""; P_GAP=""
+if [ -n "$ANCHOR_PID" ]; then
+    if wait "$ANCHOR_PID"; then ANCHOR_RC=0; else ANCHOR_RC=$?; fi
+    trap - EXIT
+    ANCHOR_PID=""
+    if [ -s "$OUT/anchor.json" ]; then
+        # anchor.json is written by our own tool, and python3 is already a
+        # dependency of everything here, so read it properly rather than
+        # grepping for a number out of a JSON document.
+        while IFS='=' read -r k v; do
+            case "$k" in
+                anchor_frame)   A_FRAME="$v" ;;
+                probe_frame)    P_FRAME="$v" ;;
+                probe_mem_frame) P_MEM="$v" ;;
+                probe_gap)      P_GAP="$v" ;;
+                state_bytes)    STATE_BYTES="$v" ;;
+            esac
+        done <<EOF
+$(venv/bin/python3 - "$OUT/anchor.json" <<'PY'
+import json, sys
+try:
+    rec = json.load(open(sys.argv[1]))
+except Exception as e:
+    print(f"anchor.json unreadable: {e}", file=sys.stderr)
+    sys.exit(0)
+for k in ("anchor_frame", "probe_frame", "probe_mem_frame", "probe_gap", "state_bytes"):
+    if rec.get(k) is not None:
+        print(f"{k}={rec[k]}")
+PY
+)
+EOF
+    fi
+    if [ ! -s "$OUT/state.bin" ]; then
+        A_FRAME=""; P_FRAME=""; P_MEM=""
+    fi
+fi
+ANCHOR_OK=0
+[ -n "$A_FRAME" ] && ANCHOR_OK=1
+
 if [ ! -s "$OUT/repro.input" ]; then
     echo
     echo "play_record: no vector written -- see $OUT/trace.log" >&2
+    # The likeliest cause when extras are in play, because a flag the binary
+    # does not know is "unknown argument" and exit 2, and nothing else in the
+    # summary would point at it.
+    if [ -n "$EXTRA" ]; then
+        echo "             CRYS_EXTRA was: $EXTRA" >&2
+        echo "             A flag nes_game does not recognise stops it before any" >&2
+        echo "             frame runs, and this is what that looks like. Check" >&2
+        echo "             trace.log for 'unknown argument'." >&2
+    fi
     exit 1
 fi
 
@@ -193,8 +571,14 @@ cat >> "$OUT/repro.input" <<EOF
 # --- replay (what this capture was) ---
 #
 #   cd "$PWD" && CRYS_TRACE=1 ./build-cycle/nes_game "roms/Crystalis (USA, Europe).nes" \\
-#       --frames $REC_FRAMES --input $OUT/repro.input --ram-init zeros \\
+#       --frames $REC_FRAMES --input $OUT/repro.input --ram-init zeros $MODS_ARG$EXTRA_CONT \\
 #       --present-out $OUT/r_ --present-every 1
+#
+# $MODS_ARG is the catalog snapshot above, and it is REQUIRED, not tidiness: the
+# window read build-cycle/mods and the headless host reads nothing without
+# --mods-root, so leaving it off replays the capture with a different set of
+# mods -- measured as a 122952-byte difference in the save state, which the
+# anchor gate reads as a permanent mismatch.
 #
 # --ram-init zeros is REQUIRED on the replay, not a nicety: the recording took
 # it too, and Crystalis rolls its dungeons and loot from an RNG in RAM, so
@@ -206,11 +590,135 @@ cat >> "$OUT/repro.input" <<EOF
 # what it looked like.
 EOF
 
+if [ "$ANCHOR_OK" = "1" ]; then
+if [ -n "$P_MEM" ]; then
+cat >> "$OUT/repro.input" <<EOF
+#
+# --- replay FROM THE ANCHOR (the reproducible one) ---
+#   anchor frame $A_FRAME   probe frame $P_FRAME, $P_GAP frames later
+#
+#   cd "$PWD" && CRYS_TRACE=1 ./build-cycle/nes_game "roms/Crystalis (USA, Europe).nes" \\
+#       --load-state $OUT/state.bin --frames $REC_FRAMES \\
+#       --input $OUT/repro.input --ram-init zeros $MODS_ARG$EXTRA_CONT \\
+#       --save-state $P_MEM:$OUT/replay.bin
+#
+#   venv/bin/python3 tools/state/state_check.py $OUT
+#
+# --mods-root $OUT/mods is REQUIRED here and is not optional tidiness: the window
+# reads build-cycle/mods and cannot be pointed elsewhere, the headless host reads
+# NO catalog without it, and the windowed state carries a 122952-byte `MOD `
+# chunk the bare replay has no source for. Omit it and state_check.py reports
+# DIFFERENT SIZE on every capture, which reads as a broken anchor and is not.
+#
+# --save-state is $P_MEM: the window probe frame $P_FRAME MINUS ONE. The window's
+# TCP counter counts frames COMPLETED, while --save-state M saves after frame M
+# has RAN. anchor.json records that conversion so it happens once, in one place.
+#
+# What the comparison will and will not say. The engine half is verified on this
+# ROM: a state carries the machine, and --load-state plus N frames is
+# byte-identical to never stopping. Whether a WINDOWED capture and a headless
+# replay from its anchor agree, and for how many frames, is NOT measured here --
+# AGENTS.md's windowed/headless divergence was measured on the sibling project
+# and must be re-derived. So treat a MATCHES as the first real answer this cart
+# has given and a DRIFTED as one measurement of one run, not as a fixed horizon.
+#
+# --frames is still the TOTAL ($REC_FRAMES), not the frames after the anchor: the
+# save state carries the host's frame counter and --load-state continues from it
+# (cyc_host.c: s_loaded_frame = cyc_ring_frame at save time).
+#
+# What the anchor does NOT buy: a state cannot undo a divergence that already
+# happened, so everything before frame $A_FRAME is still a different run. And our
+# own mods put nothing in the save state -- CycHostExtras has no savestate hook
+# and src/crys_host_extras.c registers none -- so a mod's own records arrive
+# empty and rebuild over the first frame or two.
+EOF
+else
+cat >> "$OUT/repro.input" <<EOF
+#
+# --- replay FROM THE ANCHOR ---
+#   anchor frame $A_FRAME (CRYS_ANCHOR_PROBE was 0, so there is no probe state
+#   and nothing to check the replay against -- see tools/state/README.md)
+#
+#   cd "$PWD" && CRYS_TRACE=1 ./build-cycle/nes_game "roms/Crystalis (USA, Europe).nes" \\
+#       --load-state $OUT/state.bin --frames $REC_FRAMES \\
+#       --input $OUT/repro.input --ram-init zeros $MODS_ARG$EXTRA_CONT
+#
+# --frames is still the TOTAL ($REC_FRAMES), not the frames after the anchor: the
+# save state carries the host's frame counter and --load-state continues from it.
+# A state cannot undo a divergence that already happened, so everything before
+# frame $A_FRAME is still a different run.
+EOF
+fi
+fi
+
 echo
 echo "=== recorded $REC_FRAMES frames, $REC_STEPS input steps (exit $RC) ==="
 grep -E "^crys:" "$OUT/trace.log" || true
 echo
 echo "Replay it with:"
 echo "  CRYS_TRACE=1 ./build-cycle/nes_game \"$ROM\" \\"
-echo "      --frames $REC_FRAMES --input $OUT/repro.input --ram-init zeros \\"
+echo "      --frames $REC_FRAMES --input $OUT/repro.input --ram-init zeros $MODS_ARG$EXTRA_CONT \\"
 echo "      --present-out $OUT/r_ --present-every 1 2> $OUT/replay.log"
+
+if [ "$ANCHOR_OK" = "1" ]; then
+    echo
+    echo "Anchor: frame $A_FRAME, $STATE_BYTES bytes -> $OUT/state.bin"
+    echo "  From frame $A_FRAME on, a replay that loads it starts from EXACTLY"
+    echo "  this run's machine -- the dungeon/loot RNG included. Reproduce it with:"
+    echo
+    echo "  CRYS_TRACE=1 ./build-cycle/nes_game \"$ROM\" \\"
+    echo "      --load-state $OUT/state.bin --frames $REC_FRAMES \\"
+    echo "      --input $OUT/repro.input --ram-init zeros $MODS_ARG$EXTRA_CONT \\"
+    if [ -n "$P_MEM" ]; then
+        echo "      --save-state $P_MEM:$OUT/replay.bin \\"
+    fi
+    echo "      --present-out $OUT/r_ --present-every 1"
+    echo
+    echo "  --frames is still the TOTAL ($REC_FRAMES), not the frames after the anchor:"
+    echo "  the save state carries the host's frame counter and --load-state continues"
+    echo "  from it (cyc_host.c: s_loaded_frame = cyc_ring_frame at save)."
+    if [ -n "$P_MEM" ]; then
+        echo
+        echo "  That command also writes the replay's own state to $OUT/replay.bin."
+        echo "  This capture holds the WINDOW's state for that same frame (frame"
+        echo "  $P_FRAME, $P_GAP frames past the anchor), so the two can be compared:"
+        echo
+        echo "    venv/bin/python3 tools/state/state_check.py $OUT"
+        echo
+        echo "  ($P_MEM is the window probe frame $P_FRAME minus one: the window counts"
+        echo "   frames COMPLETED, the headless host saves after a frame RAN."
+        echo "   state_check.py reads that out of anchor.json rather than repeating it.)"
+        echo
+        echo "  This is the FIRST such comparison on this cart, so its verdict is a"
+        echo "  measurement rather than a known horizon: whether a windowed capture and"
+        echo "  a headless replay from its anchor hold together, and for how long, has"
+        echo "  NOT been measured here. Read a DRIFTED as one run's number, and read"
+        echo "  tools/state/README.md before quoting either one."
+    fi
+elif [ "$ANCHOR" != "0" ]; then
+    echo
+    echo "Anchor: NONE (helper exit $ANCHOR_RC) -- see $OUT/anchor.log"
+    case "$ANCHOR_RC" in
+        1) cat <<'EOT'
+  The debug port never opened. If CRYS_TCP named a port something else was
+  holding it, or the run died before the server came up.
+EOT
+            ;;
+        2) cat <<EOT
+  The window ended before frame $ANCHOR, so nothing was saved. The capture
+  itself is fine -- vector, trace and shots are all present and usable -- but it
+  replays from power-on, which is the run that may already have parted company
+  with the window. Lower CRYS_ANCHOR toward the start, or run the session longer.
+EOT
+            ;;
+        3) cat <<EOT
+  The state WAS saved but the run ended before the +$ANCHOR_PROBE-frame probe,
+  so there is nothing to check a replay against. The state is usable; it is just
+  unverified. Re-capture with the probe frame inside the run.
+EOT
+            ;;
+        *) echo "  The helper exited $ANCHOR_RC, which it should not. That is a bug" \
+                  " in tools/state/state_anchor.py; $OUT/anchor.log has its last words." ;;
+    esac
+    echo "  CRYS_ANCHOR=0 stops asking for one."
+fi

@@ -14,9 +14,23 @@ every side because it has to work for every cartridge, and on this one its
 8/8/8/8 removes a band that is 57.4% drawn art; the right margin does not exist
 at all, because the game's box closes on the last column.
 
-Nothing can show this cartridge **more**: the horizontal world is 256 columns
-(`$2000` and `$2400` are the same page) and the PPU always generates exactly
-256×240. A crop removes pixels; it never reveals any.
+**Nothing can be *revealed***: the PPU always generates exactly 256×240, and
+anything drawn outside it would be fabricated, so no package here may paint a ring
+around the picture. A crop removes pixels; it never reveals any.
+
+**A wider canvas is a different question, and on this cartridge the answer is no.**
+`$2000` and `$2400` are the same page, so the nametable is 256 columns wide — and on
+this cart the **map is too**: the town after the cave pans its camera across a map
+that is exactly one nametable wide, because the machine's own frame is a pure +40 px
+shift of itself when the camera moves 40 px. `ciram_index()` drops the horizontal page
+bit on reads *and* writes, so the PPU cannot address a second horizontal page at all.
+There is therefore nothing for a margin to hold but backdrop, which is what the
+engine already draws (`docs/research.md` §4.7, §4.9).
+
+Had it been possible, the geometry note below still holds: a wide feature would be
+built on the **248×222** rectangle above rather than on the raw 256×240, because
+those eight left columns, four top rows and fourteen bottom rows would otherwise sit
+at the outer edge of a wider frame — the exact artefact this crop removes.
 
 A package is a **declaration**, not code. A `.nesmod` archive may not carry
 native code, so it names features whose implementation is statically linked into

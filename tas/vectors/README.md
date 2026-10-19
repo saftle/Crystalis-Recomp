@@ -1,10 +1,18 @@
 # Input vectors
 
-**Empty.** No vector exists for this project yet.
+| vector | what it is |
+|---|---|
+| `crys_boot.input` | a diagnostic probe, not a playthrough: it presses START on the title screen and nothing else |
+| `crys_playthrough.input` | **the real thing** — 2,895 recorded frames from power-on through the story intro, the cave, a shop, a save, a death and a restart. Recorded with `--record-input`. `docs/research.md` §6 is not reproducible without it |
+| `crys_town_right.input` | `crys_playthrough.input` + `2750 RIGHT`: the playthrough then walks right until the camera stops, which is how the town's 499-column extent was measured (research §4.7) |
+| `crys_town_left.input` | the same with `2750 LEFT`, which walks the camera the other way and finds the far end of the map |
 
-Every artifact this project will ever verify against is an input vector, and the
-first one is `docs/plan.md` item 1 — the co-simulation run that decides whether
-any accuracy claim can be made.
+The two town vectors are **derived, not played**: each is the playthrough file
+with one line appended, so the game state up to frame 2750 is identical to the
+playthrough and only the last few hundred frames differ. They exist because a
+boot cannot answer the world-extent question — no map on the boot path pans — and
+because the answer has to be reproducible from a clean clone, which rules out
+keeping the file in `tmp/`.
 
 ## Format
 
