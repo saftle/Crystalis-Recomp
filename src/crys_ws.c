@@ -261,18 +261,17 @@ static int crys_ws_build(int loc, const uint8_t *flags, const uint8_t *dims)
  * The camera
  * ------------------------------------------------------------------ */
 
-/* IS THIS LINE THE MAP'S? Every playfield row is: rows below the IRQ wrap
- * seam report a different accessor scroll X (the wrap handler at $F455
- * zeroes v's page bit, and the pages alias on this cartridge), but the
- * content there is the same world continuation, shownY+y (research
- * section 23.5). Excluding those rows — the strip era's rule — left the
- * margins' lower band backdrop whenever scrollYLo > 52, and toggled it
- * as the camera moved vertically (found from a windowed capture,
- * section 23.8). The status bar band below row 191 stays excluded. */
-static int crys_ws_is_map_line(int y)
-{
-    return y < crys_ws_map_rows;
-}
+/* Every playfield row is a map row (rows below the IRQ wrap seam report
+ * a different accessor scroll X, but the pages alias and the content is
+ * the same world continuation, shownY+y — research section 23.5/23.8).
+ * The status band (rows >= crys_ws_map_rows) is the machine's own there
+ * in native cols, but the WORLD continues beside it: margins on status
+ * rows paint the decoded world at shownY+y, clipped to the rectangle,
+ * so the status bar sits in a continuing landscape instead of backdrop
+ * (the modern-HUD look). Canvas rows 224-225 stay backdrop in the
+ * margins on every frame: the ws_* diagnostic tools read the presented
+ * frame's bottom-left area as their backdrop reference (palette entry
+ * 0), and that pixel must stay backdrop for them to work. */
 
 /* THE GATE COMPARISON. The decoded location against the machine's own
  * nametable tiles and attribute bits, over the 24 playfield tile rows the
@@ -646,60 +645,63 @@ int crys_ws_compositor(uint32_t *out, int width, int height, int native_x0,
     (void)skip_lo; (void)skip_hi;
     int wpx = s_W * 256, hpx = s_H * 240;
     for (int y = 0; y < height && y < 240; y++) {
-        if (!crys_ws_is_map_line(y)) {
-            /* Status band: redraw-edges does NOT apply (the status art is
-             * the machine's own there); only the fill stripe cols 0..7
-             * stay backdrop-painted. */
-            uint32_t *rowout = out + (size_t)y * width;
-            for (int x = 0; x < width; x++) {
-                int off = x - native_x0;
-                if (off >= 8 && off < 256) continue;
-                rowout[x] = cyc_render_frame_color(0);
-            }
-            continue;
-        }
         /* Plain addition, NOT modulo-240 within the screen: when the
          * picture's rows cross a screen boundary the world continues into
-         * the next screen (the NT is cyclic and the streamer writes the
+         * the NEXT screen (the NT is cyclic and the streamer writes the
          * entering row into NT row 0). Wrapping within the screen repeats
          * the screen's top rows at the picture's top — measured on a
          * windowed capture (research section 23.8): margins reverted to
-         * bottom-of-town art on every vertical move past lo+y >= 240. */
+         * bottom-of-town art on every vertical move past lo+y >= 240.
+         * The same plain addition carries the world beside the status
+         * bar (rows >= crys_ws_map_rows): wy continues into the screen
+         * below the playfield, clipped to the rectangle. */
         int wy = s_shown_y + y;
         uint32_t *rowout = out + (size_t)y * width;
+        int anchor_row = (y == 224 || y == 225);
         for (int x = 0; x < width; x++) {
             int off = x - native_x0;
-            {
-                int rel = off >> 3;
-                /* The last map row is never repainted: the machine's
-                 * scanline IRQ switches CHR banks a line early, so
-                 * stock renders that row from status-band banks and
-                 * the location-bank decode would paint wrong pixels
-                 * there every frame (measured: tile $37 row 7, green
-                 * in stock, orange from the cache). Native copy only. */
-                /* Margin columns (off < 0) are ALWAYS painted: they are
-                 * decode-only territory, and tying them to redraw_edges
-                 * left black margins with the option off (measured). */
-                int decode_col = (rel == 0) || (off < 0) ||
-                    (y < crys_ws_map_rows - 1 &&
-                     (crys_ws_col_dirty(rel) ||
-                      (s_redraw_edges && (rel <= 2 || rel >= 30))));
-                if (!decode_col) continue;   /* machine's own pixels */
-                /* A sprite pixel is the machine's own too: repainting
-                 * background decode over it would erase the sprite. */
-                if (off >= 0 && off < 256 && y >= 0 && y < 240 &&
-                    s_spr_mask[y * 256 + off])
-                    continue;
+            int rel = off >> 3;
+            int native_col = (off >= 8 && off < 256);
+            /* The last map row is never repainted: the machine's
+             * scanline IRQ switches CHR banks a line early, so stock
+             * renders that row from status-band banks and the
+             * location-bank decode would paint wrong pixels there
+             * every frame (measured: tile $37 row 7, green in stock,
+             * orange from the cache). Native copy only (the caller
+             * copies it, via the y >= map_rows-1 branch). */
+            /* Decode-painted this row:
+             * - margins (off<0, off>=256) and the fill stripe (cols
+             *   0..7): ALWAYS, map rows and status rows alike. They are
+             *   decode-only territory (tying them to redraw_edges left
+             *   black margins with the option off, measured), and cols
+             *   0..7 are the PPU's left-fill fetch: during horizontal
+             *   scrolls they flicker (up to 85% disagreeing with the
+             *   decode on pan frames — visible in stock too). Painting
+             *   the world there makes the canvas one continuous map:
+             *   west margin ends at shownX-1, stripe carries
+             *   shownX..shownX+7, native art resumes at shownX+8.
+             * - native art cols: only on map rows before the last,
+             *   when gate-flagged or in the redraw-edges bands. The
+             *   caller copies native over the rest afterwards.
+             * Status-band native cols are never decode-painted: the
+             * status art (box, text) is the machine's own there. */
+            int decode_col = (off < 0) || (off >= 256) ||
+                             (off >= 0 && off < 8);
+            if (!decode_col && y < crys_ws_map_rows - 1 &&
+                (crys_ws_col_dirty(rel) ||
+                 (s_redraw_edges && (rel <= 2 || rel >= 30))))
+                decode_col = 1;
+            if (y >= crys_ws_map_rows && native_col) continue;
+            if (!decode_col) continue;   /* machine's own pixels */
+            if (anchor_row && (off < 8 || off >= 256)) {
+                rowout[x] = cyc_render_frame_color(0);
+                continue;
             }
-            /* Columns 0..7 of the native picture are the PPU's left-fill
-             * fetch: during horizontal scrolls they show the entering
-             * column mid-stream and flicker (measured: up to 85% of the
-             * stripe disagreeing with the decode on pan frames — visible
-             * in stock 4:3 too). The decoded world is painted there
-             * instead, so the canvas is one continuous map with no
-             * duplicated seam columns: west margin ends at shownX-1,
-             * this strip carries shownX..shownX+7, native art resumes
-             * at shownX+8. The caller copies only native cols 8..255. */
+            /* A sprite pixel is the machine's own too: repainting
+             * background decode over it would erase the sprite. */
+            if (off >= 0 && off < 256 && y >= 0 && y < 240 &&
+                s_spr_mask[y * 256 + off])
+                continue;
             long wx = (long)s_shown_x + off;
             if (wx < 0 || wx >= wpx || wy < 0 || wy >= hpx) {
                 /* Outside the location rectangle. In the margins and
@@ -709,7 +711,7 @@ int crys_ws_compositor(uint32_t *out, int width, int height, int native_x0,
                  * so keep it: painting backdrop there replaced the
                  * last native column(s) at the location's edge every
                  * frame (measured: col 255, 187 rows, steady state). */
-                if (off >= 8) continue;
+                if (native_col) continue;
                 rowout[x] = cyc_render_frame_color(0);
                 continue;
             }

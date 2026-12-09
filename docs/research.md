@@ -4951,6 +4951,17 @@ windowed replay, and the frame log stays byte-identical.
 > with the 299/299 invariant) is retained as a guard — identity
 > whenever the invariant holds — but it was not this bug.
 
+**Status-band margins (later addition).** The status rows (y ≥ 192) now
+paint the decoded world beside the status bar (`wy = shownY + y`, clipped
+to the rectangle) instead of backdrop, so the HUD sits in a continuing
+landscape. Native cols in the status band stay the machine's own (the
+host copy already forced that); the paint is margin+stripe only. Canvas
+rows 224–225 stay backdrop in the margins: the `ws_*` tools read the
+presented frame's second-from-bottom-left pixel as their backdrop
+reference, and it must stay palette entry 0. Verified: predictor agrees
+everywhere except the ty37 sprite row, anchor pixel stays backdrop,
+windowed replay shows the world beside the status bar.
+
 Verification (live4 vector + slot, headless present-out vs stock
 screenshots, `--ram-init zeros`): stationary camera, no input — **0
 centre pixels differ over 300 frames** (was 72,986 before the three

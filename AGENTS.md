@@ -438,7 +438,10 @@ that survive from §20:
   reproduce. In steady state the centre is now pixel-identical to
   stock (0 differing pixels over 300 stationary frames, measured);
   under motion it differs from stock only in gate-flagged columns.
-  Status band never redraws.
+  Status band native cols never redraw, but its MARGINS paint the
+  decoded world beside the status bar (`shownY+y`, clipped) — canvas
+  rows 224–225 stay backdrop there so the `ws_*` tools' backdrop
+  reference pixel keeps working.
 * **Outside the location rectangle is backdrop — clip, never pad.** The
   game's clamps overshoot by design (X−8, Y+40) into a padding screen the
   game itself can display at the native edges; a margin must clip to
