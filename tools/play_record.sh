@@ -165,6 +165,38 @@
 #                   vector written".
 #   CRYS_LAUNCHER   1 keeps the recomp-ui launcher; 0 skips it  (default 0)
 #   CRYS_UNCAPPED   1 runs as fast as the machine can   (default 0, frame-paced)
+#   CRYS_MODS       which mods are on: a comma/space list of feature ids
+#                   (crop-overscan, widescreen). The script GENERATES the
+#                   catalog state.toml from this list and writes it to both
+#                   the capture's private mods/ and build-cycle/mods/ before
+#                   the run -- the windowed host reads the latter and rewrites
+#                   it on exit, so without this a capture silently inherits
+#                   whatever the last session left selected (the port of the
+#                   sibling project's SDB_MODS, 2026-12-09).
+#                     (unset) / CRYS_MODS=  none -- stock presentation (4:3,
+#                                         native columns incl. the left-fill
+#                                         stripe, no crop, no wide canvas)
+#                     CRYS_MODS=crop-overscan
+#                                         the 248x222 crop at stock width
+#                     CRYS_MODS=widescreen  wide canvas (aspect below)
+#   CRYS_ASPECT     widescreen aspect when CRYS_MODS enables it: stock |
+#                   16:9 | 21:9 | 32:9          (default 16:9)
+#   CRYS_REDRAW_EDGES  on|off: repaint the native picture's flickering
+#                   entering-edge art columns from the decode (the
+#                   widescreen feature's redraw_edges option; default on)
+#   CRYS_LOAD_STATE path to a save state (e.g. the F9 slot
+#                   build-cycle/saves/<rom>.cycstate, or a capture's
+#                   state.bin) loaded in the window at start (over TCP --
+#                   the --load-state CLI flag forces the headless host),
+#                   so a capture can begin mid-game (in town, say)
+#                   instead of at power-on.
+#                   The recorded vector's frame stamps are shifted by the
+#                   state's own frame counter (u32 at file offset 28) before
+#                   the trailer is appended, and the printed replay carries
+#                   --load-state, so the capture reproduces headlessly.
+#                   CRYS_ANCHOR then refers to the ENGINE frame counter
+#                   (loaded frame + session frames); an anchor at or below
+#                   the loaded frame is disabled with a note.
 #
 # CRYS_SHOT_EVERY is 10 rather than the sibling project's 1 because unlimited is
 # now the DEFAULT here: a playthrough that reaches gameplay is tens of thousands
@@ -197,6 +229,75 @@ UNCAPPED="${CRYS_UNCAPPED:-0}"
 VECTOR="${CRYS_VECTOR:-}"
 TCP="${CRYS_TCP:-}"
 EXTRA="${CRYS_EXTRA:-}"
+
+# Every feature the catalog ships, in catalog order. Written out rather than
+# scraped from the manifests so a typo in CRYS_MODS fails here with a usable
+# message (the sibling project's SDB_MODS shape, ported 2026-12-09).
+FEATURES=(crop-overscan widescreen)
+feat_pkg() {
+    case "$1" in
+        crop-overscan) echo crystalis.overscan-crop ;;
+        widescreen)    echo crystalis.widescreen ;;
+        *) return 1 ;;
+    esac
+}
+
+# CRYS_MODS is the whole of "which mods are on". Unset means STOCK: no mod
+# is on unless a capture asks for it by name. (Previously the selection was
+# inherited silently from shared state.toml -- whatever the last session
+# left behind -- which is how captures ran widescreen without saying so.)
+WANT="${CRYS_MODS-}"
+MODS_ON=""
+for tok in ${WANT//,/ }; do
+    [ -n "$tok" ] || continue
+    if ! feat_pkg "$tok" >/dev/null; then
+        echo "play_record: CRYS_MODS names no feature '$tok'." >&2
+        echo "             valid: ${FEATURES[*]} (or empty for stock)" >&2
+        exit 2
+    fi
+    case " $MODS_ON " in *" $tok "*) ;; *) MODS_ON="$MODS_ON $tok" ;; esac
+done
+MODS_ON="${MODS_ON# }"
+
+ASPECT="${CRYS_ASPECT:-16:9}"
+case "$ASPECT" in
+    stock|16:9|21:9|32:9) ;;
+    *)
+        echo "play_record: CRYS_ASPECT=$ASPECT is not an aspect." >&2
+        echo "             valid: stock 16:9 21:9 32:9" >&2
+        exit 2 ;;
+esac
+
+REDRAW_EDGES="${CRYS_REDRAW_EDGES:-on}"
+case "$REDRAW_EDGES" in
+    on|off) ;;
+    *)
+        echo "play_record: CRYS_REDRAW_EDGES=$REDRAW_EDGES is not on|off." >&2
+        exit 2 ;;
+esac
+
+# CRYS_LOAD_STATE: start the window from a save state instead of power-on.
+# The recorder stamps session-relative frames (its own counter from 0), but
+# a replay must start from the same state at the same engine counter, so
+# after recording the script shifts every stamp by the state's frame
+# counter (little-endian u32 at file offset 28 of the .cycstate header --
+# verified against anchor states: town_ws 4004, town_and_outside 2403).
+LOAD_STATE="${CRYS_LOAD_STATE:-}"
+LOAD_FRAME=0
+LOAD_STATE_ARG=""
+if [ -n "$LOAD_STATE" ]; then
+    if [ ! -f "$LOAD_STATE" ]; then
+        echo "play_record: CRYS_LOAD_STATE names no file: $LOAD_STATE" >&2
+        exit 2
+    fi
+    LOAD_FRAME=$(od -An -tu4 -j 28 -N 4 "$LOAD_STATE" | tr -d ' ')
+    case "$LOAD_FRAME" in
+        ''|*[!0-9]*)
+            echo "play_record: cannot read the frame counter from $LOAD_STATE" >&2
+            exit 2 ;;
+    esac
+    LOAD_STATE_ARG="--load-state $LOAD_STATE"
+fi
 
 # --ram-init is refused in CRYS_EXTRA, and that is the sharpest trap in this
 # script rather than a policy. The recording takes `--ram-init zeros` and the
@@ -252,10 +353,18 @@ if [ "$ANCHOR" != "0" ] && [ "$UNLIMITED" != "1" ] && [ "$ANCHOR" -ge "$FRAMES" 
     ANCHOR=0
 fi
 
+# With a loaded state the engine counter starts at LOAD_FRAME, so an anchor
+# at or below it is already in the past: disable it rather than wait forever.
+if [ -n "$LOAD_STATE" ] && [ "$ANCHOR" != "0" ] && [ "$ANCHOR" -le "$LOAD_FRAME" ]; then
+    echo "play_record: CRYS_ANCHOR=$ANCHOR is at or below the loaded state's"
+    echo "             frame $LOAD_FRAME, so there is no anchor to take. Disabled."
+    ANCHOR=0
+fi
+
 # The anchor needs the debug server, so it gets a port. Only then: with
 # CRYS_ANCHOR=0 the window must not open a port it never used to, or "no anchor"
 # quietly becomes "a listening socket nobody is using".
-if [ "$ANCHOR" != "0" ] && [ -z "$TCP" ]; then TCP="$ANCHOR_PORT"; fi
+if { [ "$ANCHOR" != "0" ] || [ -n "$LOAD_STATE" ]; } && [ -z "$TCP" ]; then TCP="$ANCHOR_PORT"; fi
 
 if [ -n "$VECTOR" ] && [ ! -f "$VECTOR" ]; then
     echo "play_record: CRYS_VECTOR names no file: $VECTOR" >&2
@@ -324,6 +433,49 @@ if [ -d build-cycle/mods ]; then
     rm -rf "$OUT/mods"
     cp -a build-cycle/mods "$OUT/mods"
     MODS_ARG="--mods-root $OUT/mods"
+
+    # GENERATE the selection from CRYS_MODS instead of inheriting whatever
+    # the last session left in shared state (the sibling's SDB_MODS shape).
+    # [feature.values] binds to the [[feature]] declared IMMEDIATELY above
+    # it, so the widescreen aspect table is emitted directly beneath its
+    # feature -- and a DISABLED feature gets no values table at all, or the
+    # table would bind to the NEXT feature and be silently dropped.
+    {
+        echo "format_version = 1"
+        echo
+        for f in "${FEATURES[@]}"; do
+            echo "[[package]]"
+            echo "id = \"$(feat_pkg "$f")\""
+            echo "version = \"1.0.0\""
+            echo
+        done
+        for f in "${FEATURES[@]}"; do
+            echo "[[feature]]"
+            echo "package_id = \"$(feat_pkg "$f")\""
+            echo "id = \"$f\""
+            case " $MODS_ON " in
+                *" $f "*)
+                    echo "enabled = true"
+                    if [ "$f" = widescreen ]; then
+                        echo
+                        echo "[feature.values]"
+                        echo "aspect = \"$ASPECT\""
+                        echo "redraw_edges = \"$REDRAW_EDGES\""
+                    fi ;;
+                *) echo "enabled = false" ;;
+            esac
+            echo
+        done
+    } > "$OUT/mods/state.toml"
+
+    # The WINDOWED host ignores --mods-root: it reads the catalog beside the
+    # executable (build-cycle/mods) and REWRITES that file on exit with
+    # whatever it thought the state was. So the private copy above is not
+    # what a windowed capture reads -- this is, and it is whatever the last
+    # run left behind unless the script writes it every time. Write ours
+    # there too, before the run: the selection is the script's every time,
+    # and the "mods on:" line below is the check that it took.
+    cp "$OUT/mods/state.toml" build-cycle/mods/state.toml
 fi
 
 # PIN THE RESOLUTION, or the screenshots make the game run in slow motion.
@@ -378,7 +530,7 @@ cat > "$OUT/config.ini" <<EOF
 [Display]
 WindowScale = $SCALE
 Fullscreen = 0
-IntegerScale = 0
+IntegerScale = 1
 LinearFilter = 0
 HdPackEnabled = 0
 EOF
@@ -398,6 +550,10 @@ if [ "$ANCHOR" != "0" ]; then
 fi
 echo "    trace   -> $OUT/trace.log"
 echo "    shots   -> $OUT/w_<frame>.png (every $SHOT_EVERY)"
+echo "    mods on: ${MODS_ON:-none (stock)}"
+if [ -n "$LOAD_STATE" ]; then
+    echo "    load    -> $LOAD_STATE (engine frame $LOAD_FRAME; vector stamps shifted by it)"
+fi
 if [ "$ANCHOR" != "0" ]; then
     echo "    tcp     -> 127.0.0.1:$TCP (the anchor helper; it connects and waits)"
 elif [ -n "$TCP" ]; then
@@ -439,9 +595,17 @@ ARGS=( "$ROM"
   --ram-init zeros
   --record-input "$OUT/repro.input"
   --present-out "$OUT/w_" --present-every "$SHOT_EVERY" )
-if [ "$UNLIMITED" != "1" ]; then ARGS+=( --exit-after "$FRAMES" ); fi
+if [ "$UNLIMITED" != "1" ]; then
+    # --exit-after counts ENGINE frames; with a loaded state the counter
+    # starts at LOAD_FRAME, so the cap is LOAD_FRAME + requested frames.
+    ARGS+=( --exit-after "$((LOAD_FRAME + FRAMES))" )
+fi
 if [ "$UNCAPPED" = "1" ]; then ARGS+=( --uncapped ); fi
 if [ -n "$TCP" ]; then ARGS+=( --tcp "$TCP" ); fi
+# NOTE: no --load-state here. That flag forces the HEADLESS host at parse
+# time (cyc_host.c: load_state sets headless=true), so a windowed capture
+# loads the state over TCP instead (tools/state/state_load.py, below) --
+# the same path as the F9 key.
 # --window-input, not --virtual-pad: the first writes the NES controller bytes
 # through cyc_host_window_replay, so it needs no bindings and no physical pad.
 # The second injects SDL events and would be dropped by a keyboard-bound port 1.
@@ -470,7 +634,8 @@ fi
 # client slot until it has what it asked for, which is why it cannot share a port
 # with a RAM tap.
 ANCHOR_PID=""
-if [ "$ANCHOR" != "0" ]; then
+LOAD_PID=""
+if [ -n "$LOAD_STATE" ] || [ "$ANCHOR" != "0" ]; then
     # venv/bin/python3, not bare python3: one interpreter for tools/ (AGENTS.md).
     if [ ! -x venv/bin/python3 ]; then
         echo "play_record: venv/bin/python3 not found -- run ./setup.sh once" >&2
@@ -478,16 +643,37 @@ if [ "$ANCHOR" != "0" ]; then
         echo "             anchor." >&2
         exit 1
     fi
-    venv/bin/python3 tools/state/state_anchor.py --port "$TCP" --frame "$ANCHOR" \
-        --probe "$ANCHOR_PROBE" --out "$OUT" > "$OUT/anchor.log" 2>&1 &
-    ANCHOR_PID=$!
+    if [ -n "$LOAD_STATE" ] && [ "$ANCHOR" != "0" ]; then
+        # ONE background job, load first: the two helpers must not race for
+        # the host's single TCP client slot, and the load has to land before
+        # the anchor's frame arrives.
+        ( venv/bin/python3 tools/state/state_load.py --port "$TCP" --path "$LOAD_STATE" && \
+          venv/bin/python3 tools/state/state_anchor.py --port "$TCP" --frame "$ANCHOR" \
+            --probe "$ANCHOR_PROBE" --out "$OUT" ) > "$OUT/anchor.log" 2>&1 &
+        ANCHOR_PID=$!
+    elif [ -n "$LOAD_STATE" ]; then
+        venv/bin/python3 tools/state/state_load.py --port "$TCP" --path "$LOAD_STATE" \
+            > "$OUT/load.log" 2>&1 &
+        LOAD_PID=$!
+    else
+        venv/bin/python3 tools/state/state_anchor.py --port "$TCP" --frame "$ANCHOR" \
+            --probe "$ANCHOR_PROBE" --out "$OUT" > "$OUT/anchor.log" 2>&1 &
+        ANCHOR_PID=$!
+    fi
     # If the script dies now the helper would outlive it and keep the port, so
     # the trap is armed before the wait rather than after it.
-    trap 'kill "$ANCHOR_PID" 2>/dev/null || true' EXIT
+    trap 'kill $ANCHOR_PID $LOAD_PID 2>/dev/null || true' EXIT
 fi
 
 set +e
-CRYS_TRACE=1 NESRECOMP_NO_LAUNCHER=$( [ "$LAUNCHER" = "1" ] && echo 0 || echo 1 ) \
+# TRACE defaults to 1 (the scroll summary) and is overridable, because level 2's
+# per-frame CSV over all 240 scanlines is the instrument for "did the camera pan
+# continuously across this, or did the game load a different screen?" -- and
+# "how many frames scrolled past column 255, first at frame N" is exactly the
+# discontinuity a screen change leaves behind. Default is unchanged.
+TRACE="${CRYS_TRACE:-1}"
+CRYS_TRACE="$TRACE" CRYS_TRACE_CSV="$OUT/scroll.csv" CRYS_TRACE_ROWS="$CRYS_TRACE_ROWS" \
+NESRECOMP_NO_LAUNCHER=$( [ "$LAUNCHER" = "1" ] && echo 0 || echo 1 ) \
   "$GAME" "${ARGS[@]}" > "$OUT/trace.log" 2>&1
 RC=$?
 set -e
@@ -537,6 +723,19 @@ fi
 ANCHOR_OK=0
 [ -n "$A_FRAME" ] && ANCHOR_OK=1
 
+# Collect the load helper (load-only captures; the combined job's result is
+# already in ANCHOR_RC via anchor.log). A failed load means this capture ran
+# from power-on, not from CRYS_LOAD_STATE -- say so where it will be seen.
+if [ -n "$LOAD_PID" ]; then
+    if wait "$LOAD_PID"; then LOAD_RC=0; else LOAD_RC=$?; fi
+    LOAD_PID=""
+    grep -E "^state_load:" "$OUT/load.log" || true
+    if [ "$LOAD_RC" != "0" ]; then
+        echo "play_record: WARNING: the state load FAILED (rc=$LOAD_RC, see $OUT/load.log);" >&2
+        echo "             this capture ran from power-on, NOT from $LOAD_STATE." >&2
+    fi
+fi
+
 if [ ! -s "$OUT/repro.input" ]; then
     echo
     echo "play_record: no vector written -- see $OUT/trace.log" >&2
@@ -566,12 +765,25 @@ REC_STEPS=$(grep -oE '^# [0-9]+ frames, [0-9]+ input steps' "$OUT/repro.input" |
 : "${REC_FRAMES:=$FRAMES}"
 : "${REC_STEPS:=?}"
 
+# With CRYS_LOAD_STATE the recorder stamped session-relative frames (its
+# own counter from 0), but a replay starts from the loaded state's engine
+# counter. Shift every stamp by LOAD_FRAME so --load-state + --input
+# reproduces the capture, and REC_TOTAL is the --frames total the replay
+# needs (the engine counter at the end of the recording).
+REC_TOTAL=$REC_FRAMES
+if [ -n "$LOAD_STATE" ]; then
+    awk -v off="$LOAD_FRAME" 'BEGIN { OFS = " " } /^[0-9]+ / { $1 += off } { print }' \
+        "$OUT/repro.input" > "$OUT/repro.shifted" &&
+        mv "$OUT/repro.shifted" "$OUT/repro.input"
+    REC_TOTAL=$((LOAD_FRAME + REC_FRAMES))
+fi
+
 cat >> "$OUT/repro.input" <<EOF
 #
 # --- replay (what this capture was) ---
 #
 #   cd "$PWD" && CRYS_TRACE=1 ./build-cycle/nes_game "roms/Crystalis (USA, Europe).nes" \\
-#       --frames $REC_FRAMES --input $OUT/repro.input --ram-init zeros $MODS_ARG$EXTRA_CONT \\
+#       $LOAD_STATE_ARG --frames $REC_TOTAL --input $OUT/repro.input --ram-init zeros $MODS_ARG$EXTRA_CONT \\
 #       --present-out $OUT/r_ --present-every 1
 #
 # $MODS_ARG is the catalog snapshot above, and it is REQUIRED, not tidiness: the
@@ -598,7 +810,7 @@ cat >> "$OUT/repro.input" <<EOF
 #   anchor frame $A_FRAME   probe frame $P_FRAME, $P_GAP frames later
 #
 #   cd "$PWD" && CRYS_TRACE=1 ./build-cycle/nes_game "roms/Crystalis (USA, Europe).nes" \\
-#       --load-state $OUT/state.bin --frames $REC_FRAMES \\
+#       --load-state $OUT/state.bin --frames $REC_TOTAL \\
 #       --input $OUT/repro.input --ram-init zeros $MODS_ARG$EXTRA_CONT \\
 #       --save-state $P_MEM:$OUT/replay.bin
 #
@@ -622,7 +834,7 @@ cat >> "$OUT/repro.input" <<EOF
 # and must be re-derived. So treat a MATCHES as the first real answer this cart
 # has given and a DRIFTED as one measurement of one run, not as a fixed horizon.
 #
-# --frames is still the TOTAL ($REC_FRAMES), not the frames after the anchor: the
+# --frames is still the TOTAL ($REC_TOTAL), not the frames after the anchor: the
 # save state carries the host's frame counter and --load-state continues from it
 # (cyc_host.c: s_loaded_frame = cyc_ring_frame at save time).
 #
@@ -640,10 +852,10 @@ cat >> "$OUT/repro.input" <<EOF
 #   and nothing to check the replay against -- see tools/state/README.md)
 #
 #   cd "$PWD" && CRYS_TRACE=1 ./build-cycle/nes_game "roms/Crystalis (USA, Europe).nes" \\
-#       --load-state $OUT/state.bin --frames $REC_FRAMES \\
+#       --load-state $OUT/state.bin --frames $REC_TOTAL \\
 #       --input $OUT/repro.input --ram-init zeros $MODS_ARG$EXTRA_CONT
 #
-# --frames is still the TOTAL ($REC_FRAMES), not the frames after the anchor: the
+# --frames is still the TOTAL ($REC_TOTAL), not the frames after the anchor: the
 # save state carries the host's frame counter and --load-state continues from it.
 # A state cannot undo a divergence that already happened, so everything before
 # frame $A_FRAME is still a different run.
@@ -657,7 +869,7 @@ grep -E "^crys:" "$OUT/trace.log" || true
 echo
 echo "Replay it with:"
 echo "  CRYS_TRACE=1 ./build-cycle/nes_game \"$ROM\" \\"
-echo "      --frames $REC_FRAMES --input $OUT/repro.input --ram-init zeros $MODS_ARG$EXTRA_CONT \\"
+echo "      $LOAD_STATE_ARG --frames $REC_TOTAL --input $OUT/repro.input --ram-init zeros $MODS_ARG$EXTRA_CONT \\"
 echo "      --present-out $OUT/r_ --present-every 1 2> $OUT/replay.log"
 
 if [ "$ANCHOR_OK" = "1" ]; then
@@ -667,14 +879,14 @@ if [ "$ANCHOR_OK" = "1" ]; then
     echo "  this run's machine -- the dungeon/loot RNG included. Reproduce it with:"
     echo
     echo "  CRYS_TRACE=1 ./build-cycle/nes_game \"$ROM\" \\"
-    echo "      --load-state $OUT/state.bin --frames $REC_FRAMES \\"
+    echo "      --load-state $OUT/state.bin --frames $REC_TOTAL \\"
     echo "      --input $OUT/repro.input --ram-init zeros $MODS_ARG$EXTRA_CONT \\"
     if [ -n "$P_MEM" ]; then
         echo "      --save-state $P_MEM:$OUT/replay.bin \\"
     fi
     echo "      --present-out $OUT/r_ --present-every 1"
     echo
-    echo "  --frames is still the TOTAL ($REC_FRAMES), not the frames after the anchor:"
+    echo "  --frames is still the TOTAL ($REC_TOTAL), not the frames after the anchor:"
     echo "  the save state carries the host's frame counter and --load-state continues"
     echo "  from it (cyc_host.c: s_loaded_frame = cyc_ring_frame at save)."
     if [ -n "$P_MEM" ]; then

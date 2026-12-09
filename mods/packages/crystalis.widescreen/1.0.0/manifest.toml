@@ -1,0 +1,143 @@
+# crystalis.widescreen - present 16:9 / 21:9 / 32:9, with the screen next door
+# in the side margins.
+#
+# WHAT THIS IS, HONESTLY.
+#
+# The game is a window onto a map that is wider than the window. The camera
+# pans; the map does not move; outside the map there is backdrop. A widescreen
+# canvas is the same picture with more of the map on either side of the
+# character, and the vertical pan moves the whole canvas, not just the middle
+# of it.
+#
+# THE MARGINS ARE THE LOCATION, DECODED. A location is a grid of 256x240
+# screens stored as raw metatile bytes in ROM; the host decodes the current
+# location (pattern tiles + attributes through its tileset tables, with the
+# game's flag-alternative substitution) and renders it at the camera's
+# absolute position. So the margins show the map ahead of the camera as well
+# as behind it, fresh every frame, and the decode is checked against the
+# machine's own tiles every frame (docs/research.md section 23).
+#
+# OUTSIDE THE LOCATION IS BACKDROP. The location rectangle is the game's
+# own bound (its camera clamps); beyond it the margin is backdrop, which is
+# the only honest answer: showing something there would mean inventing it.
+# Single-screen locations therefore show backdrop margins, as they should.
+#
+# The centre is the machine's own picture, copied verbatim, so the middle of a
+# wide frame is pixel-for-pixel the unmodded game. The guest is never touched.
+#
+# Widescreen implies the crop, and that is why it is in the same exclusive
+# group as `crystalis.overscan-crop` rather than being a second thing to
+# remember to switch on. The 8 left columns, 4 top rows and 14 bottom rows are
+# leftover tiling and the PPU's left-column fill; on a wider frame they sit at
+# the outer edge, which is precisely the artefact the crop exists to remove, so
+# "wide, junk edges" must not be a reachable combination. The widths here are
+# computed from the cropped 222 rows and not from 240 -- using the stock widths
+# against a cropped height silently ships 34:9.
+#
+# The sibling project made the same call twice and it is worth naming why: the
+# manifest format has no feature dependency, so a companion left as its own
+# feature is enabled on its own and does nothing, which looks exactly like a
+# feature that does not exist. An OPTION inside this feature cannot do that.
+#
+# This package is DATA ONLY -- a declaration of a feature whose implementation
+# is src/crys_ws.c and src/crys_host_extras.c, compiled into nes_game and
+# registered by the stable id below. A .nesmod archive cannot carry native code
+# (see the framework's docs/MOD_PACKAGES.md), so the licence here necessarily
+# matches the licence of the code that does the work; it is not separately
+# licensed.
+#
+# See docs/research.md sections 20 and 21 for the measurements this is built on, and
+# docs/research.md section 18 for the walk through the town that settled what
+# this cartridge can and cannot show.
+
+format_version = 1
+id = "crystalis.widescreen"
+version = "1.0.0"
+name = "Widescreen"
+author = "Crystalis Recomp"
+description = "Presents 16:9, 21:9 or 32:9 instead of the stock 256x240, with the side margins showing MORE OF THE MAP than the NES can display. The guest is untouched and the centre of a wide frame is pixel-for-pixel the unmodded game. A location is a grid of screens wider and taller than one screen can show; the host decodes it from ROM at the camera's absolute position, so the margins show the map ahead of the camera too, and the vertical pan moves the whole canvas. Outside the location the margin is backdrop, because inventing map there would be worse than black."
+license = "MIT"
+resolver = "declarative"
+save_compatibility = "shared"
+
+# Lowercase CRC-32 of the cartridge payload after the iNES header.
+[[target]]
+game_id = "crystalis"
+rom_crc32 = "bbe393db"
+
+[[feature]]
+id = "widescreen"
+name = "Widescreen"
+description = "Present 16:9, 21:9 or 32:9, with the map beside the window in the side margins. Presentation only; the guest is untouched."
+group = "Display"
+# Mutually exclusive with crystalis.overscan-crop, and that is deliberate: this
+# feature presents the crop itself, so the two must not be selectable together.
+# See the header.
+exclusive_group = "display-mode"
+# Off by default: a player who wants hardware parity must be able to leave it
+# off without hunting for the setting.
+default_enabled = false
+
+# The presented width. The widths are computed from the cropped 222 rows, not
+# from 240: 394 / 518 / 790. The engine's own modes (426 / 560 / 854) are the
+# 240-row figures and would silently ship 34:9 against a cropped picture.
+[[option]]
+feature = "widescreen"
+id = "aspect"
+label = "Aspect ratio"
+type = "choice"
+# 16:9 rather than 21:9: the margin is 73 columns a side instead of 135, and
+# 55% of the picture width being black until the player has walked seventeen
+# tiles is a worse first impression than thirty-five percent until nine.
+default = "16:9"
+
+[[option.choice]]
+value = "stock"
+label = "Stock (the crop, no wide margins)"
+
+[[option.choice]]
+value = "16:9"
+label = "16:9 Widescreen"
+
+[[option.choice]]
+value = "21:9"
+label = "21:9 Ultrawide"
+
+[[option.choice]]
+value = "32:9"
+label = "32:9 Super Ultrawide"
+
+# Redraw the native picture's entering-edge art columns (leftmost and
+# rightmost 8px of art) from the decode instead of copying the machine's
+# pixels. The game's streamer writes one nametable column per NMI, so on
+# pan frames the entering column is a frame late at the art edge and
+# flashes whatever the previous cycle through that NT slot held (roof and
+# ground colours swapping for 1-2 frames; visible in stock 4:3 too).
+# The decode is the final art, so painting those columns from it removes
+# the flicker; in steady state the pixels are identical either way.
+# Only meaningful with a wide aspect (the compositor must be installed).
+# NOTE: [[option.choice]] entries attach to the [[option]] above them --
+# keep each option's choices together or the engine validates values
+# against the wrong list ("Aspect ratio has an unknown choice").
+[[option]]
+feature = "widescreen"
+id = "redraw_edges"
+label = "Redraw flickering edge columns"
+type = "choice"
+default = "on"
+
+[[option.choice]]
+value = "on"
+label = "On (decode over the edge columns)"
+
+[[option.choice]]
+value = "off"
+label = "Off (machine's own edge pixels)"
+
+# An ACTIVATION plugin registered with nes_mod_register_activation_plugin().
+# It reads the aspect, applies the crop, and asks the backend for that width;
+# the reset callback puts the stock picture back. "stock" is the crop with no
+# wide margins: the compositor is not installed for it at all.
+[[plugin]]
+feature = "widescreen"
+id = "crystalis.widescreen"

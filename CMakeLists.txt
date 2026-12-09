@@ -54,6 +54,8 @@ nesrecomp_add_cycle_game(nes_game
     MODS
     GAME_ID "${NESRECOMP_GAME_ID}"
     HOST_EXTRAS "${CMAKE_CURRENT_LIST_DIR}/src/crys_host_extras.c"
+                "${CMAKE_CURRENT_LIST_DIR}/src/crys_ws.c"
+                "${CMAKE_CURRENT_LIST_DIR}/src/crys_recon.c"
     ${options})
 
 # The mod catalog lives beside the executable. It is currently empty -- no mod

@@ -7,21 +7,27 @@
 > 10,307 seed roots across 21 banks (research §3). A 60-frame boot **and** two
 > full played sessions (2,895 and 14,434 frames) have been co-simulated against
 > MesenCE and **pass** (research §5, §6, §10); item 0's remaining work is a third
-> route. Widescreen is **possible on panning maps** and was wrongly ruled out
-> until the town was measured (research §4.7).
+> route. Widescreen **is** possible on this cartridge and **ships**: the map is
+> wider than the nametable and the game streams it through as the camera walks,
+> so the margins show the map the game has drawn — as the machine's own pixels,
+> at a counted map position (research §19, §20).
 
 ## Where Things Stand
 
 - **Backend**: cycle-accurate (`./build_and_run.sh` → `build-cycle/nes_game`,
   upstream `runner/cyc`). Stock ROM on accurate timing. `HOST_EXTRAS` carries the
-  playthrough recorder and a diagnostic; no mods ship and there are no engine
-  patches.
+  playthrough recorder and a diagnostic; **two mods ship** and **one engine patch
+  is active**.
 - **Timing**: ~29780 cycles/frame against an NTSC model value of 29780.5.
 - **Board**: mapper 4 (MMC3), 256 KB PRG / 128 KB CHR, horizontal mirroring,
   8 KB battery-backed work RAM. All header-derived; `game.toml` carries a title
   and nothing else (research §1).
-- **Mods**: two ship — the overscan crop, and a wide canvas that is honestly just a
-  wider frame (item 6). `tools/play_record.sh` captures a played session as a
+- **Mods**: **two ship** — the overscan crop and the widescreen feature, both
+  off by default and mutually exclusive. The widescreen feature presents
+  16:9 / 21:9 / 32:9 with the map in the side margins; the margins carry the
+  machine's own pixels, copied out of the frame as the camera passes over them,
+  and the map's position is counted rather than read (item 6, research §19, §20).
+  `tools/play_record.sh` captures a played session as a
   replayable vector **and pins the machine with a save state**, so a replay can be
   *checked* rather than hoped to match; `CRYS_TRACE=1/2/3` reports the game's
   scroll range, per frame, and per scanline (research §4.7, §16).
@@ -29,8 +35,10 @@
   boot and two full played sessions, compared on every frame (research §5, §6,
   §10). The state divergence that remains is understood and invisible (§6.1a,
   §6.2a).
-- **Upstream**: the engine submodule is **pristine and unmodified** at its pinned
-  revision (`2b4fcdb`). `patches/active-patches.md` is empty on purpose.
+- **Upstream**: the engine submodule tracks pristine `origin/master` at its
+  pinned revision (`2b4fcdb`) and carries **one active patch**,
+  `001-frame-state-capture`, applied by `setup.sh`. The patch is strictly
+  additive and upstreamable as-is; `patches/active-patches.md` is the record.
 
 ## Open Items
 
@@ -135,7 +143,7 @@
    emulator loads it, and blocks 0 and 1 survive a cold boot byte-for-byte. The
    engine is exonerated: `prg_ram = 0` and `prg_nvram = 8192`, so power-on clears
    zero bytes, and `save_load` → `cyc_power_on` ordering is what makes it safe.
-   `patches/` stays empty.
+   **No engine patch is needed for any of it.**
 
    **Block 2 is the player's position** — map id `$6C` at `$7DF0` and two
    nibble-swapped coordinate words at `$7DF1`-`$7DF4`. CONTINUE restores it
@@ -197,15 +205,85 @@
 
    *No fix is warranted and none ships.*
 
-6. **Widescreen — NOT POSSIBLE on this cartridge. Closed, with the measurement.**
-   *Research §4.7 and §4.9 are the record. This item has now been wrong twice, in
-   opposite directions, and both errors were the same one: reading a number the game
-   hands you as a statement about the map.*
+6. **Widescreen — POSSIBLE, and BUILT. §18 said it was not; §19 undid that; §20
+   built it.**
+   *Re-measured 2026-10-19 by a played walk through the whole town (research §18),
+   and corrected the same day by a second walk through the town's streaming
+   (research §19). The margins are built and measured in research §20.*
+   The earlier closure rested on a correlation; this one rests on the game's own
+   screen builder and its own writes:
 
-   **First wrong:** it said the horizontal world is 256 columns, measured on a
-   **2,500-frame boot**, which never reaches a map that pans.
+   - the builder is a rectangle drawer at `$81F0` with a **hard-coded stride of
+     32** and a self-describing `[ptr, W, H]` source block;
+   - the town's header is `D2 99 20 20` at PRG `0x259D0` — W and H both `$20`, a
+     self-pointer to its own width byte — and its 1024 bytes of tiles at
+     `0x259D4` are followed immediately by **the next block's header**;
+   - over 970 frames the game wrote **0** runs of ≥32 bytes into page 1
+     (`$2400`–`$27BF`); page 1 holds one distinct tile index across all 960 bytes;
+   - page 0 is repainted **column by column while the camera stands still**
+     (frames 2866–2969: scroll X pinned at 113, columns 5→16 written) — i.e. a
+     periodic repaint, not a camera-driven stream.
 
-   **Then wrong the other way**, for far longer: a camera range of
+   **The margin is the machine's own pixels, and its position is COUNTED** — see
+   research §20 for the model and the numbers. The two rules that matter:
+
+   - **Count the map position, never read it.** The scroll's nine bits name a
+     cylinder; reading it put the town's house on the far side of the canvas,
+     mirrored, where the border wall should have been. The user's own capture of
+     frame 2601 had **128 of 135** east columns carrying a mirrored duplicate of
+     the house; the build as it now stands has **0 of 135**.
+   - **The crop cuts a hole in the MIDDLE of the canvas** — it removes the
+     native's own eight left fill columns — so the **west** margin has to supply
+     them back, or the map has an eight-column hole at the seam.
+
+   The gate passes on **3,898 of 3,900** frames of the town capture — the two it
+   declines are the boot fade, where the world is stale and declining is right,
+   and frame 3237 — and the margin's art is contiguous with the picture at
+   16:9, 21:9 and 32:9, its extent following the camera as it walks (research
+   §20.5).
+
+   **A vertical camera move was read as a new screen, and the map was thrown
+   away** — the margin vanished on every vertical move and had to be rebuilt by
+   walking horizontally. Found from a windowed capture, and fixed in research
+   §20.8. **It took two reports to get right**, and the second report is the
+   more useful half:
+
+   * the clear test now compares the picture shifted **vertically** as well as
+     horizontally, and requires that the camera did not move at all;
+   * and the **real** cause of what the first fix exposed — a **seam**, with the
+     margin's art at the wrong height — is that the engine's vertical accessor
+     is `page * 240 + coarse * 8 + fine` and **the page bit belongs to the
+     status bar's address**, so it jumps by a multiple of 240 while the camera
+     moved two pixels. The movement is now the raw delta **modulo 240** (the
+     PPU's coarse-Y wrap), the count is wrapped into that cylinder, and the
+     strip's rows are indexed modulo it.
+
+   Over a 5,451-frame capture the clears fall from **27 to 16** (the 11 that go
+   are the vertical pans), the gate's declines from **691 frames to 111**, and
+   the frames where the margin holds the map from **2,419 to 3,106**. The
+   margin's art then matches the machine's own picture at the predicted map
+   column **and row** on every frame sampled.
+
+   **The crop and the widescreen feature both ship**, off by default, and they
+   share an exclusive group: the wide feature presents the crop itself, because
+   the crop's 8/4/0/14 pixels would otherwise sit at the outer edge of a wide
+   frame. The first wide canvas — the game's own 248×222 box centred with
+   backdrop either side — was **deleted**: it needed `001-frame-state-capture`,
+   and it could not have shown this game's map, because the map is wider than the
+   box. The engine question that would have to be answered *first* on a future
+   cart that does have off-screen world is §4.11, the per-line fetch record.
+
+   ### How wrong this item has been
+
+   Five times, in three directions, and the last correction is the only one that
+   measured the map instead of inferring it. Worth reading in order, because the
+   failure repeats — and note that the *third* and *fourth* wrong answers were
+   both found by a walk through the town that was itself sound.
+
+   **Wrong 1 — the wrong measurement.** "The horizontal world is 256 columns",
+   measured on a **2,500-frame boot**, which never reaches a map that pans.
+
+   **Wrong 2 — the wrong direction, for far longer.** A camera range of
    **`[-7, 492)`** was read as **499 columns of world**, "about twice the
    nametable", "the game streams columns through a 256-wide window as the camera
    moves", and written into this file, `AGENTS.md` and `README.md`. **It was a fact
@@ -221,66 +299,195 @@
    searches **signed** shifts — the one-sided version of that search is what read as
    "no peak, so the world is wider" and cost the retraction.
 
-   **The game's own screen builder agrees.** `$C67D`, called from the NMI, is a
-   descriptor-driven VRAM blitter: 32 four-byte entries at `$6200`, tile bytes copied
-   verbatim from battery RAM at `$6000+Y` with `STA $2007`. **No map decoder, no
-   per-frame expansion** — the nametable is a screen drawn once, and the camera pans
-   across it (research §4.10).
+   **Wrong 3 — a third direction, from the builder.** This file then claimed the
+   game's screen builder was `$C67D`, "a descriptor-driven VRAM blitter: 32
+   four-byte entries at `$6200`", and used it as the proof that the nametable is a
+   screen rather than a window. **It has 8 entries, not 32**, and it never draws the
+   map at all — over a 14,434-frame playthrough it fired on six frames' worth of
+   water and torch animation (research §4.10's supersession note, §18.2). The
+   conclusion happened to survive; the evidence cited for it was wrong.
+
+   **Wrong 4 and 5 — the played walk itself** (research §18.7): a 264×237 shift-chain
+   that drifted on the town's vertically periodic stone wall, and the "237 rows ≈ the
+   32×60 tilemap" inference built on it, plus "your walk showed more of the town"
+   and a 256-wrap test whose search range made the conclusion unreachable by
+   construction.
+
+   **The rule that catches all five: a number the game hands you is a statement
+   about the window, never about the map.** A nametable's capacity is not a map's
+   width; a camera's travel is not either. And **a clamp is the exception that
+   proves it** — see the next section.
+
+   ### The clamp, and why it is the one that works
+
+   The sibling bounds its whole margin on `[cam_min, cam_max + viewport) = [40, 480)`,
+   read out of **its own code** and verified byte-exact: `LDA #$28 / CMP $61 / STA $61`
+   at `$E6AF` and `LDA #$E0 / CMP $61 / STA $61` at `$E6B9`, so the camera is held in
+   `[40, 224]`. Its source calls that "a statement about the *game*", and it is —
+   a clamp is an **inequality the level designer authored**, so it states a limit.
+   The min and max of a walk are only where the player happened to stop, which is
+   wrong 2 above. **The distinction is clamp vs travel, and it is the whole reason
+   the sibling's margins are real pixels in the right place.** Crystalis has no such
+   clamp to read, and needs none: §18 settled the question directly.
+
+   ### What carries forward, none of it wasted
 
    **So the engine's two documented routes both terminate here**, as its
    `docs/CUSTOM_RENDERER.md` §4 says they would: classic re-expand needs "the game's
    own nametables already containing more world than the 256-px viewport", and the
    custom renderer is for when "the game does not have the off-screen content in the
    nametables". A wide canvas here can only be a wider frame around the same 256
-   columns, which is the pillarbox the engine already draws.
+   columns.
 
-   **What carries forward, none of it wasted:** the overscan **crop** ships and is
-   independent. The composite renderer, the seam gate and the measured 248×222
-   geometry are the reference for any future cart — see item 6b, the only one of
-   this still open.
+   The overscan **crop** ships and is independent. The compositor, the seam gate and
+   the measured 248×222 geometry are the reference for any future cart — see item
+   6b, the only one of this still open.
 
-   **The world cache is gone, and its removal is the third retraction of item 6.**
-   It was a 160-column world tile cache anchored on the camera (`camx >> 3`),
-   built to stand in for "the part of the map the 32-column window is not holding"
-   — the premise the table above disproves. Because the camera **wraps** (145 → 236
-   → 505), that anchor took ~64 values for 32 physical columns: the same column was
-   cached at two world positions, and the margins showed real map tiles at the
-   wrong offset. Correct assets, wrong location, a different area after the next
-   pan. `crystalis.widescreen` now presents the game's own 248×222 box centred with
-   backdrop either side, which is what a wide canvas honestly is when the map is
-   one nametable wide.
+   **The world cache is gone, and its removal is retraction 4 of this item.** It was
+   a 160-column world tile cache anchored on the camera (`camx >> 3`), built to stand
+   in for "the part of the map the 32-column window is not holding" — the premise the
+   table above disproves. Because the camera **wraps** (145 → 236 → 505), that anchor
+   took ~64 values for 32 physical columns: the same column was cached at two world
+   positions, and the margins showed real map tiles at the wrong offset. Correct
+   assets, wrong location, a different area after the next pan. **A margin that shows
+   real pixels from the wrong place is worse than a margin that shows nothing**, and
+   it is invisible to any gate that checks colour rather than position.
 
    **Closed also:** "which other areas pan" no longer matters. The town pans, the
    cave does not (its camera is 0 for all 501 frames from 2,000 to 2,500), and no
    screen can exceed 256 columns anyway.
 
-6b. **The seam gate still disagrees on most frames, and the cause is NOT
-    established.** *Open. Everything below this line was measured with a
-    cross-check harness written in Python that turned out to have a bug, so it is
-    kept only as a record of what was ruled out, not as a diagnosis.*
+   ### The map ahead, and an implementation to model
 
-   **What the host's own C code says.** After `patches/001-frame-state-capture.patch`
-   fixed the frame-state staleness, and with the world cache removed, the seam gate
-   over 2,701 frames of `tas/vectors/crys_town_right.input` declines 2,117 frames with
-   a **mean seam diff of 9,181 px** over the judged map rows. On a frame where the
-   map has been stable the same path reconstructs the playfield at **0.3% wrong**
-   (frame 2550). So the reconstruction is right some frames and badly wrong on most,
-   and nothing yet says why.
+   **Research §22** reads the closest thing to this feature that exists — the
+   `RCRness` widescreen PR, by the engine's own author — as a model. It is a
+   **world cache indexed by absolute world x**, decoded from the ROM, rendered in
+   world space, with the native picture copied over the centre and the decode
+   gated against the machine pixel for pixel.
+
+   **The engine half transfers completely.** That PR's 949-line engine patch is
+   explicitly a *backport* of the SMB renderer API into their older fork, and
+   **this project's pinned submodule already has every call**, with matching
+   signatures and the same width table (stock 256 / 16:9 426 / 21:9 560 / 32:9
+   854 / fit). The feature already uses them. **Zero engine work.**
+
+   **The data half does not, and both of its enablers are now measured absent
+   here:**
+
+   - **No decodable world.** RCR's cache comes from a clean ROM-side room
+     directory. Crystalis's map's tile data is **not** in the ROM as plain
+     nametable data: the town's streamed columns, its rows, the whole 32×30
+     nametable, and the column at the drawer's stride of 32 all return **0
+     matches** against the 256 KB PRG. The map reaches the nametable through the
+     `$6000` window, refilled from a computed ROM pointer, and the chunk sequence
+     is compiled into code (§18.8: no table of block pointers).
+   - **No absolute camera.** RCR reads it from two RAM bytes. Here **no** RAM
+     byte, word or dword equals the camera's world x — or that plus any constant
+     in ±1024 — on more than 90% of the town's walk. **The map's position has to
+     be counted, and would have to be counted in a world-cache design too.**
+
+   **So the architecture is better and the source is the reason.** A world cache
+   would fix the staleness, the ~50% fill and the aliasing — but only if it is
+   filled from something that knows the map, and the machine's own picture does
+   not know the map ahead.
+
+   **Three ways forward, and the choice is the owner's:**
+
+   **THE THREE WAYS FORWARD HAVE CHANGED, and route B is now MEASURED and
+   WORKS** (research §22.12). The expansion routine is `$EB91`; it is called
+   through the engine's isolated scope; it reproduces the machine's own window
+   exactly; and **the frame log with the calls in it is byte-identical to a
+   baseline run with none — the guest never saw them**. A sweep that pokes one
+   zero-page variable at a time found the selectors: **`$31`** (the screen),
+   **`$34`** (the camera's X), **`$36`** (the camera's Y), **`$66`** (the
+   source pointer), **`$67`** (the attributes) — and **`$31` produced a map row
+   the game had not drawn yet**, which is the map ahead.
+
+   | | what it buys | what it costs |
+   |---|---|---|
+   | **A. Decode the map from the ROM** (the PR's way) — **IMPLEMENTED (research §23.8)** | the whole location decoded host-side: map ahead and behind, full height, fresh animation, absolute camera, no guest calls beyond a bank switch | **§22.7's "closed" verdict searched the wrong layer** (expanded PPU tiles, which are computed). One layer down the data is plain bytes: metatile screen blocks + tileset corner/attribute tables (§23.2). Measured exact offline (100% tile/attribute agreement on picture-visible rows) and in the shipped build (gate 846/846, centre pixel-exact, frame log byte-identical). The five §22.7 searches were real but searched for the expansion's *output* in ROM. |
+   | ~~**B. Ask the game's own decoder**~~ — **SUPERSEDED by route A (§23)**; its "$31 = area" and "$6080 attributes" claims were wrong ($31 is the signed dy delta; attributes stage at `$6100`) | the map ahead, exactly: the game's own art, so it cannot be wrong about it; and **one call covers a whole row of 32 tiles**, so one call per map row fills the margin's width | **everything is measured (research §22.13–§22.14).** The position mapping is done (`$31` = the area, `$36` = the row, and the camera's X does not enter it at all); the calls are free (4,096 of them cost 0.4 s); the row's **32 tile indices are at `$6000`** and its **8 attribute bytes at `$6080`**, both read inside the scope; the CHR bank the expansion selects is in effect inside the scope; and `crys_recon_tilerow()` renders the list — **2048 of 2048 pixels** equal the machine's own nametable row. **The proof: with the camera's `$31` and its high bit set, 240 of the 256 swept rows are rows and attribute sets the game drew 584 frames later, at a camera position it had not yet reached.** **⇒ WHAT IS LEFT IS THE WIRING: the compositor has to call the expansion per map row, render the row, and place the tiles at the margin's columns — and the gate has to compare the result against the machine where the two overlap.** |
+   | **C. Narrow the claim** | nothing new; the feature ships as it stands | the claim becomes "the map behind you", and the staleness and the ~50% fill are documented rather than fixed |
+
+   **Under every option**, two things from that PR are worth taking: **never
+   repeat neighbouring data to fill a margin** (a margin shows the world or it
+   shows nothing), and **label the feature experimental** — in the option usage,
+   the startup message and the docs, which is what that PR does.
+
+   **AND TWO THINGS THIS PROJECT SHOULD TAKE FROM IT THAT ARE NOT ABOUT THE
+   WORLD AT ALL:** the gate's stronger form — compare the **source** against
+   the machine over the whole playfield, not the margin against a prediction —
+   and the fact that the **camera is in RAM** (`$34`/`$36`, §22.10), which
+   removes the aliasing class outright: the scroll's nine bits name a cylinder,
+   and the game's camera does not.
+
+   **⇒ THE FEATURE IS SPECIFIED AND PROVEN; ONLY THE WIRING INTO THE
+   COMPOSITOR IS LEFT.** The wiring is row by row (research §22.15): set the
+   camera variables, call `$EB91` in an isolated scope, read the 32 tile
+   indices from `$6000` and the 8 attribute bytes from `$6080`, render the row
+   inside the scope, place the tiles at the margin's columns. **`$36` is the
+   map's Y exactly (181 of 181 frames) and `$34` is the map's X.** **The one
+   fact still open is the COLUMN PLACEMENT, and the gate settles it rather than
+   an argument** — the expansion at the camera's own variables already equals
+   the machine's own nametable row 2048 of 2048 pixels, which pins it. **And
+   the fallback is not optional: a screen with no second screen has no ahead,
+   and the feature must fall back to the strip rather than show nothing —
+   that is measurable and it is the next thing to establish.** And the wiring is bounded: one call per map row the
+   margin shows (about 28), 0.076 ms a call, the tiles and the attributes both
+   read inside the scope, and the renderer already written.
+
+   **AND ONE MEASUREMENT THAT SHRINKS THE PROBLEM:** the map is 30 rows and the
+   nametable is 30 rows, so **the whole map's height is always in the
+   nametable** — the camera does not scroll the map vertically at all. The
+   margin's band is the nametable's rows, and the expansion can be asked for
+   each of them. **⇒ The "the margin cannot show the map's full height"
+   objection (§20.6.4) does not apply to the vertical: it was about the
+   picture's band, and the expansion is not bound by the picture's band.**
+
+6b. **`cyc_render_line_scroll_y()` reports the wrong row on a scrolling frame.**
+     *Open, and the cause is NOT established. The measurement that named it is
+     sound; what is missing is the mechanism, so there is nothing to patch yet.*
+
+   **This is an engine question, not a Crystalis question, and it outlives the
+   widescreen feature.** The composite renderer is gone, but the accessor is still
+   wrong, and the sibling project reads the same two accessors to reproduce its own
+   background. Worth raising with them regardless of anything here.
+
+   **What was measured, while `001-frame-state-capture` was still applied.** It is
+   active now, so this was taken in a state the tree no longer holds. With it
+   applied and the world cache removed, the seam gate over 2,701 frames of
+   `tas/vectors/crys_town_right.input` declined 2,117 frames with a **mean seam diff
+   of 9,181 px** over the judged map rows. On a frame where the map has been stable
+   the same path reconstructs the playfield at **0.3% wrong** (frame 2550). So the
+   reconstruction is right some frames and badly wrong on most.
 
    **Ruled out, with the instrument that ruled it out:**
-   - the map being a frame stale — that was real, it is the engine patch, and it is fixed;
+   - the map being a frame stale — that was real, it was the engine patch, and it
+     is fixed;
    - the attribute layout — textbook, settled against the boot control at 0.00%;
    - CHR banking moving mid-frame — 8 bytes at a fixed address, dot 6 of every
-     visible line: lines 0–231 identical;
-   - the palette being stale — 0 of 8 capture colours present in palette RAM marks a
-     **fade**, and `tools/nes_palette.py` is how that is told from a bug.
+     visible line: lines 0-231 identical;
+   - the palette being stale — 0 of 8 capture colours present in palette RAM marks
+     a **fade**, and `tools/nes_palette.py` is how that is told from a bug.
 
-   **Not ruled out.** A **per-line vertical scroll record** disagreement is still the
-   leading candidate: `cyc_render_line_scroll_y()` reports the status-bar band at
-   world y 179–187 and then 2, i.e. inside the playfield's own rows rather than the
-   HUD's, which is plainly wrong. The earlier "+3 coarse rows on 144 of 192
-   playfield lines" figure came from decoding `ppu.vbus` at the wrong pipeline
-   point and should not be cited again.
+   **Not ruled out, and the leading candidate.** `cyc_render_line_scroll_y()`
+   reports the status-bar band at world y 179-187 and then 2 — inside the
+   playfield's own rows rather than the HUD's, which is plainly wrong. Instrumented
+   and decoded correctly (research §4.11.1 records the first pass's decode error,
+   and the corrected decode superseded it), the discrepancy is **+3 coarse rows on
+   144 of the 192 playfield lines**, -27 on 24, +15 on 18, +14 on 6 — **24 world
+   pixels**, and it is not a uniform lag or a fixed scanline offset. That is why
+   every shift scan (k = -3...+3) missed it: the error varies by line, so no single
+   offset fits.
+
+   **What would close it.** One instrumented build recording, per line, the address
+   the PPU actually presented at the nametable fetch commit, diffed against
+   `cyc_render_line_scroll_*`. If it holds, the fix is narrow: `capture_line()`
+   (`hw_ppu.c:47-55`, called at dot 1 from line 1113) must record a `v` from which
+   the accessor returns the row the line actually fetched. **Ask before touching the
+   submodule, and never commit in it.** A patch goes in `patches/`, strictly
+   additive — a new field on `CycLine` and a new accessor, leaving
+   `cyc_render_line_scroll_*` untouched so every other recomp stays byte-identical.
 
    **The lesson that outranks the item:** a cross-check written in a second language
    is a second implementation, and it carries its own bugs. It produced a
@@ -334,11 +541,10 @@
 
 Stated here so their absence reads as a decision rather than an omission.
 
-- **Mods, generally.** One ships — the overscan crop — and item 6 is the one open
-  route. What is possible on this cartridge is measured in research §4; a wide
-  canvas is possible on panning maps, and the sibling project's compositor is
-  worth reading before writing any of it, but its game-specific findings are for a
-  *different* cartridge and are not inherited.
+- **Mods, generally.** **Two ship** — the overscan crop and the widescreen feature
+  (item 6). The sibling project's compositor is worth reading before writing any
+  display feature, but its game-specific findings are for a *different* cartridge
+  and are not inherited.
 - **`tools/blargg/`, `tools/widescreen/`, `tools/flicker/`.** Port when something
   needs them — `tools/widescreen/` in particular is the sibling's game-specific
   analysis for a *different* cartridge and would need rewriting, not copying, so
@@ -353,6 +559,6 @@ Stated here so their absence reads as a decision rather than an omission.
 | [`research.md`](research.md) | ROM specifications, the first run and its measurements, native coverage, what is possible on this cartridge, the tooling traps |
 | [`AGENTS.md`](../AGENTS.md) | Operating manual: rules, invariants, traps, and the verification discipline |
 | [`README.md`](../README.md) | Quick start and what is actually verified |
-| [`patches/active-patches.md`](../patches/active-patches.md) | Engine patches — empty, deliberately |
+| [`patches/active-patches.md`](../patches/active-patches.md) | Engine patches — one active, and the record of it |
 | NESRecomp `runner/cyc/PROJECTS.md` | The engine's integration contract: what a game project must supply |
 | RetroPortingToolKit docs | House invariants, verification rituals, failure modes |

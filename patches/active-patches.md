@@ -3,40 +3,60 @@
 Patches applied to `external/nesrecomp` by `setup.sh`, in filename order. See
 [`README.md`](README.md) for the rules they must satisfy.
 
-There are **none**, and `external/nesrecomp` is pristine at its pinned revision.
+## 001_frame-state-capture.patch (active 2026-10-19)
 
-**One patch was written, verified and archived** — `archived/001-frame-state-capture.patch`,
-documented in [`archived/archived-patches.md`](archived/archived-patches.md) with
-its revival condition. In one line: the engine's live nametable/palette/CHR
-accessors return the **next** frame's state at a host callback on a frame
-boundary, because a game writes them in vblank; the patch added an opt-in copy
-taken at line 0 instead. It had exactly one consumer, a widescreen resolver, and
-that feature was removed when the measurements showed **this cartridge has no
-off-screen world to widen into**. The finding is the valuable part and it is
-recorded in `docs/research.md`; the code is parked, not carried.
+- **What:** an opt-in copy of `ppu.ciram`, the 32 palette RAM entries and the
+  8 KB pattern window, taken at **dot 1 of visible line 0**, plus four read-only
+  accessors (`cyc_render_frame_nametable` / `_palette` / `_chr` / `_color`) and
+  `cyc_render_capture_frame_state(bool)`. **77 insertions, 0 deletions.**
+- **Why written:** the engine's live nametable/palette/CHR accessors return the
+  **next** frame's state at a host callback on a frame boundary, because a game
+  writes them in vblank and no callback sits inside that gap. The patch added an
+  opt-in copy taken at line 0 instead.
+  **What still uses it:** the widescreen compositor, `src/crys_ws.c`. With the
+  live accessors the reconstruction disagreed with the machine's own background
+  on more than half the picture, and no combination of the tile, attribute,
+  pattern or page conventions fixed it — the problem was the frame, not a
+  convention.
+- **Blast radius:** none for a game that does not ask. One branch per line when
+  off, and each accessor is then the identical live read.
+- **Verified:** with the patch active, the reconstructed playfield agreed with
+  the machine's own background capture on **188 of 61,440 pixels (0.31%)** over
+  the 192 map rows of a town frame, and 184 and 197 on two more — inside the
+  sibling project's 2% gate. **That reconstruction is not in the tree any more**
+  (research §19.4): the map model reads the machine's own pixels rather than
+  rebuilding them. What the patch still does is **load-bearing and directly
+  measured**: the live nametable, palette and CHR accessors return the **next**
+  frame's state at a frame boundary, and with the live ones the map strip
+  disagreed with the machine's own background on **more than half the picture**
+  (34,513 of 61,440 pixels), and no combination of the tile, attribute, pattern
+  or page conventions fixed it — the problem was the frame, not a convention.
+- **Three traps worth recording:**
+  1. `runner/cyc/hw_ppu.c` is **mixed CRLF/LF in the index itself**
+     (`git ls-files --eol` says `i/mixed`), so the hunk's context lines have to
+     carry the CRs the file actually has or `git apply` cannot match them and
+     reports only "patch does not apply". The hunk here is regenerated from the
+     submodule with `git diff`, which is byte-faithful.
+  2. Keep it a bare `-p1` diff. `setup.sh` uses `git apply`; `git am` would
+     rewrite the submodule's history, which this project never does.
+  3. The accessors fall back to the live read, so a mistake in the host's
+     enabling is invisible in the diff and shows up as a reconstruction that is
+     wrong in a way that looks like a convention error.
+- **Afterlife:** upstreamable as-is. The patch file's header is written for the
+  engine's maintainers; the project-side record is this file. It is the same
+  technique already used twice in the same file for two other pieces of state.
+- **Revive/drop:** if upstream grows a general per-frame snapshot, this becomes
+  redundant and should be dropped, not kept alongside it.
 
-That is the whole lesson, written down because it nearly went the other way: the
-patch was hard-won, it met every rule in `README.md`, and it was still being
-defended in conversation two days after its consumer was deleted. **A patch's
-justification is its consumer, not its cost.**
+**Archived patches** are recorded in
+[`archived/archived-patches.md`](archived/archived-patches.md), and `setup.sh`
+does not apply them — it globs `patches/*.patch` one level deep.
 
----
-
-## Template
-
-When one is added, use exactly this shape and fill every field. A patch whose
-entry skips a section is a patch nobody can safely revive.
-
-```markdown
-## NNN_short-name.patch (active YYYY-MM-DD)
-
-- **What:** one sentence. The mechanical change.
-- **Why written:** what could not be done without it — AND what still uses it.
-- **Blast radius:** which games change behaviour, and which do not.
-- **Verified:** the measurements, with the commands that produced them and the
-  numbers they returned.
-- **Three traps worth recording:** the things that will be re-learned the hard
-  way if they are not written down. Optional, but the highest-value field.
-- **Afterlife:** what happens when upstream takes it, or rejects it.
-- **Revive/drop:** the condition under which this patch becomes unnecessary.
-```
+**A note on its history, because it is the kind of thing that gets repeated.**
+This patch was written on 2026-10-17 and archived on 2026-10-19: its only consumer
+was a widescreen resolver, and that feature was removed on the measurement that
+*this cartridge has no off-screen world to widen into*. That measurement was wrong.
+The town's camera range is [-7, 257] with a 256-pixel view, and the game streams
+the map's columns into the 32-column nametable as the camera moves. The map is
+wider than the screen, the resolver is being rebuilt, and the patch was revived the
+same day. The retraction is recorded in `docs/research.md`.

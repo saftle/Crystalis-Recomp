@@ -16,8 +16,8 @@ You bring the ROM. Nothing from the cartridge ships here.
 | **Runs** | boots, plays the intro, reaches the `CRYSTALIS` title screen and its `START / CONTINUE` menu by frame 2500 |
 | **Timing** | ~29,780 cycles/frame against an NTSC model value of 29,780.5 |
 | **Verified against** | MesenCE 2.2.1 — a 60-frame boot (CIRAM and OAM byte-exact) **and** a full 2,895-frame played session through a dungeon to the town |
-| **Mods** | none |
-| **Engine patches** | none, and none needed so far |
+| **Mods** | two, both off by default — an overscan crop and a widescreen feature (16:9 / 21:9 / 32:9) with the map in the side margins |
+| **Engine patches** | one, strictly additive and upstreamable as-is |
 
 Built with [NESRecomp](https://github.com/mstan/nesrecomp) by Matthew Stanley.
 Framework questions belong upstream; game-specific issues belong here.
@@ -126,20 +126,27 @@ accurate hardware timing.
   Seeding from a boot is not enough — boot-only roots and the playthrough's
   overlapped by exactly one address.
   [`docs/research.md` §3](docs/research.md).
-- **One display mod ships, and a wide canvas is not possible on this cartridge.**
-  The `crystalis.overscan-crop` package is off by default and presents the game's
-  own 248×222 rectangle of the picture instead of all 256×240 — what an emulator's
-  overscan removal does. The rectangle is asymmetric because the right margin does
-  not exist: the game's box closes on the last column. A **wide canvas** is a
-  separate question, and the answer here is **no**: the town's frame is a pure
-  +40 px shift of itself across 40 px of camera travel, so the map is exactly one
-  nametable wide, and `ciram_index()` drops the horizontal page bit on reads and
-  writes, so 256 columns is a hardware ceiling on every screen. It was ruled out
-  once for the wrong reason (a boot, which does not pan) and then un-ruled-out for
-  a worse one (a camera range, which states nothing about the map). Measurements,
-  including both corrections, in [`docs/research.md` §4](docs/research.md); the
-  engine question a widescreen feature would still need answered is
-  [`docs/research.md` §4.11](docs/research.md).
+- **Two display mods ship, and one of them is a wide canvas.** The
+  `crystalis.overscan-crop` package presents the game's own 248×222 rectangle of
+  the picture instead of all 256×240 — what an emulator's overscan removal does.
+  The rectangle is asymmetric because the right margin does not exist: the game's
+  box closes on the last column. The `crystalis.widescreen` package presents
+  16:9 / 21:9 / 32:9 instead, with the map in the side margins.
+
+  **The map in the margins is the location itself, decoded from ROM** at the
+  camera's absolute position — ahead of the camera included — and the centre
+  of a wide frame is pixel-for-pixel the unmodded game. A location is a grid
+  of 256×240 screens; the game streams it through the 32-column nametable as
+  the camera walks, and the wide canvas simply shows the neighbouring screens
+  the window is not holding ([`docs/research.md` §23](docs/research.md)).
+
+  **That question was answered wrongly three times here**, and the corrections
+  are worth reading, because they are all the same mistake: a camera or scroll
+  range is a statement about the **window**, never about the **map**. It was
+  ruled out on a boot (which does not pan), un-ruled-out on a camera range (which
+  states nothing about the map), and ruled out again from a walk whose camera
+  stood still. The rule, the measurements and all three corrections are in
+  [`docs/research.md` §18–§20](docs/research.md).
 
 ---
 
@@ -170,15 +177,17 @@ are fine; bulk game bytes are not.
 | Path | |
 |---|---|
 | [`src/game.toml`](src/game.toml) | Recompiler config. Currently a window title, and a comment recording why every other key is absent |
-| `CMakeLists.txt` | The game project. Wraps the engine's own project file and adds what that file cannot express, which is why the submodule stays pristine |
-| `external/nesrecomp/` | Pinned engine submodule — **pristine and unmodified** |
+| `CMakeLists.txt` | The game project. Wraps the engine's own project file and adds what that file cannot express, which is why the submodule needs no edits |
+| `external/nesrecomp/` | Pinned engine submodule — tracks pristine `origin/master`, with one strictly additive patch applied on top |
 | `external/recomp-ui/` | Pinned launcher and in-game menu |
 | `external/mesence/` | MesenCE, the reference emulator. Fetched at setup, gitignored |
 | `roms/` | Your ROM goes here (gitignored) |
 | `docs/` | [`research.md`](docs/research.md) (the measurements), [`plan.md`](docs/plan.md) (what is open) |
-| [`src/crys_host_extras.c`](src/crys_host_extras.c) | **The only game-specific C in the tree** — the overscan crop, the playthrough recorder, and the `CRYS_TRACE` scroll diagnostic (summary / per frame / per scanline) |
-| [`mods/packages/`](mods/packages/) | One package: `crystalis.overscan-crop`, off by default — the game's own 248×222 rectangle, measured |
-| [`tools/play_record.sh`](tools/play_record.sh) | Plays the game in a window and records the session as a replayable vector **plus a save state**, so the capture pins the machine and a replay can be checked |
+| [`src/crys_host_extras.c`](src/crys_host_extras.c) | Game-specific host code — the overscan crop, the playthrough recorder, the `CRYS_TRACE` scroll diagnostic (summary / per frame / per scanline), and the widescreen feature's activation |
+| [`src/crys_ws.c`](src/crys_ws.c) | The widescreen feature itself — the per-location ROM decode, the absolute camera snapshot, the seam gate |
+| [`src/crys_recon.c`](src/crys_recon.c) | The playfield rebuilt from the frame's own state — the reconstruction the map ahead would be drawn with |
+| [`mods/packages/`](mods/packages/) | Two packages, both off by default: `crystalis.overscan-crop` (the game's own 248×222 rectangle, measured) and `crystalis.widescreen` (16:9 / 21:9 / 32:9, with the map in the margins) |
+| [`tools/play_record.sh`](tools/play_record.sh) | Plays the game in a window and records the session as a replayable vector **plus a save state**, so the capture pins the machine and a replay can be checked. Mod selection is generated per run (`CRYS_MODS=` stock 4:3, `CRYS_MODS=widescreen` wide canvas) instead of inherited from the last session |
 | [`tools/state/`](tools/state/) | Takes that save state out of a running window, and compares a replay against it |
 | `tools/tas/` | The co-simulation harness — `run_tas.py`, `diff_tas.py`, `cycframe.py`, the vector converters |
 | `tools/frame_gen/` | MesenCE frame export and the oracle Lua probes |
@@ -194,18 +203,19 @@ Crystalis Recomp/
 ├── roms/                          # your ROM goes here (gitignored)
 ├── src/
 │   ├── game.toml                  # recompiler config (title only, for now)
-│   └── crys_host_extras.c         # overscan crop, recorder, scroll diagnostic
+│   ├── crys_host_extras.c         # crop, recorder, scroll diagnostic, widescreen hookup
+│   └── crys_ws.c                  # the widescreen feature: the ROM decode and the gate
 ├── external/
-│   ├── nesrecomp/                 # engine (pinned submodule, pristine)
+│   ├── nesrecomp/                 # engine (pinned submodule, one patch on top)
 │   ├── recomp-ui/                 # launcher + in-game menu (pinned submodule)
 │   └── mesence/                   # MesenCE oracle (gitignored, fetched at setup)
-├── mods/packages/                  # crystalis.overscan-crop (off by default)
+├── mods/packages/                  # crystalis.overscan-crop + crystalis.widescreen
 ├── tools/
 │   ├── play_record.sh             # play in a window, record the session
 │   └── state/                     # save-state anchors: pin the machine, not just the inputs
 ├── tas/vectors/                   # recorded input vectors
 ├── build-cycle/                   # the build (gitignored)
-├── patches/                       # engine patches — none, deliberately
+├── patches/                       # engine patches — one active, one archived
 ├── docs/                          # research.md, plan.md
 ├── setup.sh · build_and_run.sh · CMakeLists.txt
 ├── AGENTS.md                      # operating manual for coding agents
@@ -331,7 +341,7 @@ means the next person will otherwise pay it again.*
 | [`AGENTS.md`](AGENTS.md) | The operating manual for coding agents: rules, invariants, known traps, verification discipline |
 | [`docs/research.md`](docs/research.md) | Measurements, with the command that produced each |
 | [`docs/plan.md`](docs/plan.md) | What is open, in priority order, with what would close it |
-| [`patches/active-patches.md`](patches/active-patches.md) | Engine patches — empty, and that is a deliberate state |
+| [`patches/active-patches.md`](patches/active-patches.md) | Engine patches — one active, and the record of it |
 
 ## References
 

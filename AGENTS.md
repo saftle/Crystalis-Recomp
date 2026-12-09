@@ -21,7 +21,9 @@ NESRecomp recompiles NES 6502 → native C via a two-part system:
 - **Recompiler** (`external/nesrecomp/recompiler/`): Per-instruction codegen (`cyc_codegen.c`) — one labeled C block per ROM instruction with every CPU cycle's bus activity spelled out, entered per (PRG bank, CPU address).
 - **Cycle backend** (`external/nesrecomp/runner/cyc/`): Cycle-accurate console model (6502, PPU, APU, DMAs, mappers in `hw_*.c`) + host (`cyc_host.c`: input schedules, screenshots, frame-logs, TCP). Built per game into `build-cycle/nes_game`.
 - **`src/game.toml`**: Recompiler config. Currently carries **one thing** — the display `name`. No discovery tuning, no hook sites, no seeds. The stock ROM needs none, and that is measured, not assumed.
-- **`src/crys_host_extras.c`**: the only game-specific C in the tree. Holds the **`--record-input` playthrough recorder**, the overscan crop (`present`) and the `CRYS_TRACE` scroll diagnostic (level 1 summary, level 2 per frame, level 3 per scanline). Nothing else, and nothing that writes guest state.
+- **`src/crys_host_extras.c`**: the host's game-specific code. Holds the **`--record-input` playthrough recorder**, the overscan crop (`present`), the `CRYS_TRACE` scroll diagnostic (level 1 summary, level 2 per frame, level 3 per scanline) and the widescreen feature's activation plugin. Nothing that writes guest state.
+- **`src/crys_ws.c`**: the widescreen feature — the per-location ROM decode, the absolute camera snapshot, and the seam gate. It reads ROM/RAM and never writes guest state.
+- **`src/crys_recon.c`**: the playfield rebuilt from the frame's own nametable, CHR and palette — the reconstruction §20.6.4, which is what the map ahead would be drawn with.
 - **`tools/play_record.sh`**: plays the game in a window and records what the guest actually read, as a vector replayable with `--input` — plus a **save state**, so the capture pins the machine (RNG included) and a replay can be *checked* rather than hoped to match. `tools/state/` takes the states over the window's TCP debug server.
 - **`CMakeLists.txt`** (repo root): the game project — it wraps the submodule's `runner/cyc/project.cmake` and adds `CXX` + `MODS` + `GAME_ID` + `HOST_EXTRAS`, because that file cannot express them. This is why the submodule is not edited.
 - **`external/nesrecomp/`**: pinned engine submodule, tracking pristine `origin/master` with one active patch applied by `setup.sh` (`001-frame-state-capture`), so the checked-out tree is **expected to be dirty**. See `patches/active-patches.md`.
@@ -40,8 +42,8 @@ Build: `./build_and_run.sh` (windowed) or pass host flags (`--frames`, `--input`
 | Boots and runs | Yes. Intro sequence, `CRYSTALIS` title screen, `START / CONTINUE` menu by frame 2500 |
 | Cycles/frame | ~29,779.7 against an NTSC model value of 29,780.5 |
 | Native coverage | **100%** at boot and in gameplay — **10,307** seed roots across 21 banks; 0 interpreted ROM cycles at boot, 3 and 6 on the two playthroughs (§3) |
-| Mods | **Two** — `crystalis.overscan-crop` (the 248×222 crop) and `crystalis.widescreen` (a wide canvas whose margins are backdrop, because there is no off-screen world). Both off by default (§ "Display mods") |
-| Engine patches | **One** — `001-frame-state-capture`, strictly additive and opt-in (`patches/active-patches.md`) |
+| Mods | **Two ship** — `crystalis.overscan-crop` (the 248×222 crop) and `crystalis.widescreen` (16:9 / 21:9 / 32:9, **off by default**). A location is a grid of screens wider/taller than one screen; the margins show decoded neighbouring screens at the camera's absolute position, ahead included (research §23) |
+| Engine patches | **One active** — `001-frame-state-capture`, the frame's own nametable/palette/CHR window, which the compositor needs. Upstreamable as-is; see `patches/active-patches.md` |
 | Verified against an oracle | **MesenCE — 60-frame boot AND two played sessions (2,895 and 14,434 frames)**, the second covering a shop, a save, a death and a restart. Picture median 15 px differing over 1,085 gameplay frames; CIRAM byte-exact on 77.8%. Byte state diverges progressively in both, every class understood and none visible (§ "Co-simulation") |
 
 **The accuracy claim is bounded, and the bound matters.** A 60-frame boot and
@@ -71,7 +73,7 @@ over as fact about Crystalis. Its `tools/` are worth porting on demand; see
 - **File size**: 393,232 bytes (16-byte header + 393,216 data)
 
 ### Key References
-- **`docs/research.md`** — ROM specs and the header-bit trap (§1), the first run and its measurements (§2), native coverage and the hook-site consequence (§3, §3.1), display mods: the overscan crop that ships and why a fixed rectangle cuts real art (§4), co-simulation against MesenCE (§5), the played sessions (§6, §10), battery saves (§7), sprites (§8), MMC3 scanline IRQ (§9), the `--ram-init` dependence (§11), published TASes and why none replay here (§12), what is not yet measured (§13), tooling traps (§14), open questions about this cart (§15)
+- **`docs/research.md`** — ROM specs and the header-bit trap (§1), the first run and its measurements (§2), native coverage and the hook-site consequence (§3, §3.1), display mods: the overscan crop that ships and why a fixed rectangle cuts real art (§4), co-simulation against MesenCE (§5), the played sessions (§6, §10), battery saves (§7), sprites (§8), MMC3 scanline IRQ (§9), the `--ram-init` dependence (§11), published TASes and why none replay here (§12), what is not yet measured (§13), tooling traps (§14), open questions about this cart (§15), the walk that undid the "no off-screen world" retraction (§18), the retraction itself (§19), the widescreen margins: the map's own pixels, counted (§20), and the widescreen feature's design history and engine contract (§21), the RCRness widescreen PR read as a model (§22), and the two public disassemblies: the location format, the true camera, and the corrected decode design (§23, which supersedes §22.12–§22.16)
 - **`docs/plan.md`** — the open-items list, in priority order, each with what would close it
 - **`README.md`** — quick start, headless flags, and "Notes from the trenches"
 - **RetroPortingToolKit Docs**: https://github.com/RetroPortingToolKit/RetroPortingToolkit.com/tree/main/data/docs
@@ -209,7 +211,7 @@ looking at anything else.
 - **Pre-commit self-check**: `git status --short` and `git ls-files | grep -Ei '\.(nes|png|ppm|bin|zip)$'` must show no game-derived blobs; any new `static const uint8_t …[]` in `src/` needs ROM-provenance justification or gets rejected.
 - Every third-party addition ships with provenance + license + posture, recorded at add time (never as later cleanup): who made it, under what license (or "no license file found"), and how redistribution is avoided — submodule pointer (own license, never vendored), gitignored + user-fetched (test ROMs, oracle binaries), or credited test fixture (vectors keep in-file + README author credit, link pages instead of re-hosting). Code/deps go in `NOTICE.md`; test data goes in the nearest README.
 - Installed packages (pip/apt) are not distributed — no attribution needed. Code you write from specs (parsers, harnesses) is yours. Data files you didn't create keep their credits intact — never strip author info.
-- **nesrecomp submodule tracks pristine `origin/master`** (`mstan/nesrecomp` @ `2b4fcdb` — the pin must stay fetchable upstream; never commit in the submodule). The checked-out tree is **expected to be dirty**: one active patch, `001-frame-state-capture`, applied by `setup.sh`. `git -C external/nesrecomp diff --stat` must show exactly `cyc_render.c | 57`, `cyc_render.h | 16`, `hw_ppu.c | 4`, all insertions, no deletions. Anything beyond that is ours to explain before anything else.
+- **nesrecomp submodule tracks pristine `origin/master`** (`mstan/nesrecomp` @ `2b4fcdb` — the pin must stay fetchable upstream; never commit in the submodule). The tree is **expected to be dirty** with the active patch and nothing else: `git -C external/nesrecomp diff --stat` must match `patches/active-patches.md` line for line. **Anything beyond that is ours to explain before anything else.**
 
 ## Known Issues (Current State)
 
@@ -327,27 +329,29 @@ finding as fact about this ROM.
 
 ## Display mods
 
-**An overscan crop ships** (`crystalis.overscan-crop`, feature `crop-overscan`,
-off by default), and **it is the only display feature that ships.**
-`docs/research.md` §4 is the record.
+**Two display features ship** (`crystalis.overscan-crop` and
+`crystalis.widescreen`, both off by default, mutually exclusive).
+`docs/research.md` §4 is the crop's record; §23 is the widescreen's.
 
 **Nothing can be *revealed*.** The PPU always generates exactly 256×240, so there
 is no hidden picture and nothing drawn outside those columns is real.
 
-**And nothing can be *widened* either — there is no off-screen world on this
-cartridge.** Measured on the town, which is the one map in the playthrough that
-pans: the machine's own frame is a **pure +40 px shift of itself** when the camera
-moves 40 px (5.95%, against 27% at ±1), so the map is exactly one nametable wide;
-the nametable does **not** slide with the camera (913 of 1,024 tiles byte-identical
-across 5 tiles of travel); and `ciram_index()` drops v **bit 10** on reads *and*
-writes while `HW_MIRROR_HORIZONTAL` takes CIRAM A10 from bit 11, so the PPU's coarse
-X wraps inside 32 columns and **256 columns is a hardware ceiling on every screen**.
-Research §4.7, §4.9.
+**The nametable is 256 columns and cannot be wider** — `ciram_index()` drops
+v **bit 10** on reads *and* writes while `HW_MIRROR_HORIZONTAL` takes CIRAM
+A10 from bit 11, so the PPU's coarse X wraps inside 32 columns. That is a
+statement about the *window*, and it was read as one about the *map* for
+two retractions (research §4.7, §4.9, §18) before §19 measured the game's
+own writes and found the map streaming through that window. The next
+paragraph is the settled answer.
 
-**A wide canvas therefore paints no map.** `crystalis.widescreen` presents the
-game's own 248×222 box centred with backdrop either side — the honest version of
-what a wide canvas is on a 256-column game, and worth having for video output. It
-does **not** show more of the game and nothing may imply that it does.
+**A wide canvas CAN paint more of the map, and this was measured the hard way.**
+§18 concluded it could not, and that conclusion was wrong: the map is wider than
+one screen, the game **streams** the map's columns into the nametable as the
+camera moves, and the wide canvas shows the map the game has already drawn past.
+See §19 — the retraction, what undid it, and the numbers. The rule that caught all
+five of the wrong answers still holds: **a camera or scroll range is a statement
+about the window, never about the map.** The map's width came from the game's own
+writes, not from the camera.
 
 **It used to, and that is the third retraction on this question.** It shipped a
 160-column world tile cache anchored on the camera, standing in for "the part of
@@ -358,8 +362,16 @@ margins showed **real map tiles at the wrong offset**: correct assets, wrong
 location, a different area after the next pan. **A margin that shows real pixels
 from the wrong place is worse than a margin that shows nothing**, and it is
 invisible to any gate that checks colour rather than position. The cache is gone.
-**Never anchor a world coordinate on a camera**: the camera is the window, and it
-wraps.
+**Never anchor a world *coordinate* on a camera**: the camera is the window, it
+wraps, and its origin is arbitrary — every draw path must read the frame's own
+latched scroll. **A camera *clamp* read out of the game's code is the opposite
+case and is the only method that has ever worked here**: the sibling bounds its
+entire margin on `[cam_min, cam_max + viewport)` from the clamp at **`$E6AF`** and
+**`$E6B9`** (not `$E6AB`, which is the routine's entry), and its own source calls
+that "a statement about the *game*". The distinction is **clamp vs travel**. A clamp
+is an inequality the game authored, so it states a limit. The min and max of a walk
+are only where the player happened to stop, which is how `[-7, 492)` became a
+499-column world here.
 
 ### Reveal, crop and widen are three questions with three answers
 
@@ -367,25 +379,137 @@ wraps.
 |---|---|---|
 | **reveal** | is there picture outside 256×240? | **no** — the PPU generates exactly 256×240 and the rest is backdrop padding |
 | **crop** | which pixels inside it does the game not use? | **248×222**, measured off the box the game draws inside |
-| **widen** | does the game have more world than 256 columns? | **no** — the map is one nametable wide and the cartridge cannot address a second horizontal page |
+| **widen** | does the game have more world than 256 columns? | **yes** — the map is wider than one screen and the game **streams** it into the nametable as the camera walks, so a wider frame shows more of that map beside the character (research §19, §20) |
 
 A crop **removes** pixels; it does not reveal them. Never settle a crop feature by
 the fact that nothing lies outside 256×240 — that fact kills every *reveal*, and
 a crop invents nothing. What emulator videos actually show is a crop.
 
-**The "widen" row has been wrong twice here, in opposite directions, and both times
-for the same reason.** First it was declared impossible from a boot, which never
-reaches a map that pans. Then it was declared *possible* from a camera range of
-`[-7, 492)` read as "499 columns of world, streaming through a 256-wide window" —
-which was a statement about the **camera**, and it was written into this file, the
-README and `docs/research.md`. The rule that catches both is in §"Measure a
-cartridge's world extent this way" below: **a camera or scroll range is a statement
-about the window, never about the map.**
+**The "widen" row has been wrong three times here, in opposite directions, and
+every time for the same reason.** First it was declared impossible from a boot,
+which never reaches a map that pans. Then it was declared *possible* from a
+camera range of `[-7, 492)` read as "499 columns of world, streaming through a
+256-wide window" — which was a statement about the **camera**, and it was written
+into this file, the README and `docs/research.md`. Now it is settled by the
+**game's own writes**: the map is streamed into the nametable as the camera
+walks, and the picture in front of the camera is a window onto a **stationary
+map**, so a wider frame can show more of that map beside the character. The rule
+that catches all three is in §"Measure a cartridge's world extent this way"
+below: **a camera or scroll range is a statement about the window, never about
+the map.**
 
-The game's own screen builder settles it independently: `$C67D`, called from the
-NMI, is a descriptor-driven VRAM blitter that copies tile bytes verbatim out of
-battery RAM into the nametable. **No map decoder and no per-frame expansion** — the
-nametable is a screen drawn once, and the camera pans across it (research §4.10).
+**The margin is the decoded location, at the camera's ABSOLUTE position.**
+§20's strip-and-count model is superseded by §23 (measured 2026-12-09 from
+the two public disassemblies): a location is a grid of 256x240 screens of
+raw metatile bytes; the camera is absolute at `$3C-$3F` (clamped to the
+location rectangle), the displayed scroll is clamped camera + `($3A,$3B)`
+latched at `$07D8-$07DB`, and the host decodes the location from ROM and
+renders it each frame from the build-time CHR cache (the location's own
+banks, applied at decode time) with the frame's captured palette. Rules
+that survive from §20:
+
+* **Native columns 0–7 are painted from the decode, seamlessly.** They are
+  the PPU's left-fill fetch and flicker during horizontal scrolls (the
+  entering column, mid-stream — visible in stock 4:3 too, up to 85% of
+  the stripe disagreeing with the decode on pan frames). The compositor
+  paints world `shownX+0..7` over them and the caller copies only native
+  cols 8–255: west margin ends at `shownX−1`, no duplicated seam columns,
+  no +8 correction (the §20.2 rule is superseded; research §23.8).
+* **Repaint is per tile column, gate-detected.** The streamer writes
+  one queue entry per NMI, so on diagonal movement the NT lags the
+  camera several columns deep (a whole house missing for ~4 frames,
+  measured) — a fixed two-column edge band cannot cover it. The gate
+  marks every tile column whose NT tile/attribute disagrees with the
+  decode (`s_col_dirty`); those columns are decode-painted however
+  deep they run. With `redraw_edges` on (widescreen feature option,
+  default on) the two entering-edge art columns (8–23 / 240–255, a
+  full attribute-byte width) are additionally repainted every
+  gate-accepted frame, because the attribute staging lags sustainedly
+  at the edge in ways the gate's tile comparison can miss. Three
+  protections bound every repaint, all measured the hard way:
+  sprite-covered pixels keep the machine's composite (a frame-OAM
+  mask — an unconditional band repaint erased sprites in the bands
+  every frame, ~200 px/frame at a stationary camera); native cols
+  whose world pixel falls outside the location rectangle keep the
+  machine's cyclic-nametable art (painting backdrop there replaced
+  col 255 on 187 rows, steady state); and the last map row is never
+  repainted — the scanline IRQ switches CHR banks a line early, so
+  stock renders that row from status-band banks the decode cannot
+  reproduce. In steady state the centre is now pixel-identical to
+  stock (0 differing pixels over 300 stationary frames, measured);
+  under motion it differs from stock only in gate-flagged columns.
+  Status band never redraws.
+* **Outside the location rectangle is backdrop — clip, never pad.** The
+  game's clamps overshoot by design (X−8, Y+40) into a padding screen the
+  game itself can display at the native edges; a margin must clip to
+  `[0, W*256) x [0, H*240)` and never show padding art. 1x1 locations need
+  no special fallback: the clip is the fallback. Over *native* cols the
+  rule inverts: outside the rectangle the machine's own cyclic NT art
+  stays (see the repaint bullet above) — backdrop there is a wrong
+  pixel stock never shows.
+* **Snapshot the latch, not the working copy.** At frame-end `$34-$37` is
+  scratch and `$02-$05` usually already holds the NEXT frame's scroll; the
+  picture just drawn used `$07D8-$07DB`. Align margins to the latch.
+  The invariant latch(F) == working(F−1) holds headless 299/299, so
+  `crys_ws_learn` falls back to the previous frame's working copy
+  whenever the latch disagrees (a guard; the one-frame seam shear seen
+  live was SDL fractional scaling dropping a column, not the latch —
+  `play_record.sh` pins `IntegerScale = 1` for exactly that reason, and
+  `CRYS_SCALE=2` makes the window fit the texture regardless of WM
+  rounding).
+* **Every playfield row is a map row.** Below the IRQ wrap seam the scroll
+  accessor's X differs by exactly the page bit (257 vs 1) because the wrap
+  handler zeroes v's page bit — and the pages alias, so the content is the
+  same world continuation. Excluding those rows (the strip era's
+  map-line test) left bands of margin backdrop whenever `scrollYLo > 52`
+  and toggled them on vertical moves. There is no per-band test: rows
+  `< 192` draw, the status band does not (research §23.8).
+* **World Y is `shownY + y`, plain — never modulo within a screen.**
+  The §20.8 "240-px vertical cylinder" was wrong, and so was the fix of
+  wrapping `(lo+y) % 240` inside the current screen: when picture rows
+  cross a screen boundary the world continues into the next screen (the
+  NT is cyclic; the entering row lands in NT row 0). Wrapping within the
+  screen repeats its top rows at the picture's top — margins revert to
+  bottom-of-map art on vertical moves (found from a windowed capture,
+  research §23.8). Clip `shownY+y` to the rectangle instead.
+* **The gate compares the DECODE against the machine's tiles/attributes**
+  over the playfield window. Correct decode mismatches only streamer-lag
+  transients (measured <= ~10% worst settled frame, typically <1%); a
+  wrong decode mismatches a fifth or more even at its best alignment.
+  Threshold 15%. Young locations (<40 frames) paint regardless: the NT is
+  mid-sweep but the decode is already final art, faded through the
+  captured palette with the centre. **The cache flip waits for the
+  machine's dims:** `$6C` flips at the exit trigger, before fade-out,
+  while `$62FC/$7F0` still hold the old location — painting the new
+  decode then renders new tiles through old CHR banks (repeated
+  padding-screen garbage). Flip only when `$62FC/$62FD` match the new
+  layout, and render pattern planes from the BUILD-TIME CHR CACHE
+  (captured inside the decode scope with the location's own banks
+  applied via `$F883`) — never from the live mapping at present time
+  (status-band leftover banks), never from a per-frame frame-capture
+  refresh (line-0 banks vary with scroll-split phase), and never via a
+  scoped bank-switch call at present time (measured: writes don't land
+  on the CHR mapping in a scope; wrong-bank margin tiles — research
+  §23.8).
+  **Pannability no
+  longer gates the
+  margin** — decode+clip+gate subsume it (1x1 clips to backdrop; wrong
+  locations mismatch), and the latch suppressed correct margins after a
+  state load into a stationary camera (research §23.8).
+
+**The map's art animates, and that is not a bug.** With the camera completely
+stationary, 18.1% of the playfield's background pixels change over 40 frames —
+the water flows, the torches burn. Animation is CHR-bank pixel cycling, not
+tile-id changes. The centre stays live (it is the machine's own picture);
+the margins render from the build-time CHR cache, so CHR-cycled art there
+holds the phase captured at decode time (§20.3, §23.7, §23.8 ninth fix).
+
+The game's own streaming settles it independently: `$EB91`/`$EC87` expand a
+metatile row/column into the `$6000` window (attributes at `$6100`), and
+`$C67D` only flushes the eight-descriptor queue at `$6200` into the
+nametable — one entry per NMI, which is why the machine's NT lags the camera
+at the entering edge (research §23.5). (§§4.10/18.2's "$C67D never draws the
+map" and §22's "`$31` is the area, attributes at `$6080`" are superseded.)
 
 **Find the crop with "where does the game draw?", never with "is this edge
 blank?".** Blankness is the wrong question on this cartridge and the wrong answer
@@ -503,8 +627,16 @@ crys: horizontal nametable pages $2000 vs $2400 differ in 0 of 1024 bytes   <- A
 
    **A camera clamp is a gameplay limit, not a map width** — and on this cart there
    is no compressed map to ask instead, which is why rules 2–4 exist. The sibling's
-   `SDB_WS_LO`/`HI` come from its map data; a substitute read off the camera is
-   exactly the mistake that cost a feature here.
+   `SDB_WS_LO`/`HI` come from a **camera clamp read out of the game's own code**,
+   verified byte-exact against its ROM: `LDA #$28 / CMP $61 / STA $61` at `$E6AF`
+   and `LDA #$E0 / CMP $61 / STA $61` at `$E6B9`, so the camera is held in
+   `[40, 224]` and `WORLD = [cam_min, cam_max + viewport) = [40, 480)`. **The clamp
+   instructions are at `$E6AF` and `$E6B9`; `$E6AB` is the routine's entry
+   (`LDA #$00 / STA $C2`) and holds something else.** There is no per-level
+   detection and the sibling's own source calls that "a statement about the
+   *game*". A substitute *read off the observed camera range* is still the mistake —
+   it is the clamp, read from the code, that is the game's statement of its own
+   bound.
 9. **A mod only earns its place once item 0 exists.** Before the oracle
    comparison, a display feature is being tuned against a build nobody has
    checked. Item 0 is closed, so this no longer blocks anything.
@@ -570,7 +702,13 @@ also why `CRYS_ANCHOR` defaults to 2400.
 - **One `nes_game` per mods directory, and the replay needs `--mods-root`.**
   `build-cycle/mods/state.toml` is shared mutable state, so the script snapshots
   the catalog to `mods/` in the capture directory and points every printed replay
-  at **that**. This is not tidiness: the window reads `build-cycle/mods`
+  at **that**. **The selection itself is generated per run** (`CRYS_MODS`,
+  ported from the sibling's `SDB_MODS`): the script writes a fresh
+  `state.toml` from the feature list (unset or empty is stock — no mod is
+  on unless named) into both the capture's `mods/` and `build-cycle/mods/` before
+  the run, so a capture never inherits the last session's launcher/menu
+  choices. `[feature.values] aspect` goes directly beneath the widescreen
+  `[[feature]]` and only when it is enabled. This is not tidiness: the window reads `build-cycle/mods`
   unconditionally with no flag to redirect it, while the headless host reads
   **nothing** without `--mods-root`, so a replay without it is 122 960 bytes short
   (a 122 952-byte `MOD ` chunk plus its 8-byte header) and `state_check.py`
@@ -606,17 +744,19 @@ also why `CRYS_ANCHOR` defaults to 2400.
 
 **Tracks pristine `origin/master` (`mstan/nesrecomp`, pinned at `2b4fcdb`).** The
 pin stays fetchable upstream; never commit in the submodule. **The checked-out
-tree is expected to be dirty** while a patch is applied, and that dirt must be
+tree is expected to be CLEAN.** While a patch is applied, the dirt must be
 exactly the patches: `git -C external/nesrecomp diff --stat` should match
 `patches/active-patches.md` line for line, and anything else is ours to explain.
 
-**One patch is active**: `001-frame-state-capture`, which copies the frame's own
-nametables, palette and pattern window out of the PPU at dot 1 of line 0. It is
-**77 insertions, 0 deletions**, opt-in, and every accessor it adds falls back to
-the identical live read when nothing enabled it. It exists because at a frame
-boundary the live accessors return the **next** frame's map — a game writes its
-tiles in vblank, which is the gap between one frame finishing and the next
-starting — and no host callback sits inside that gap.
+**One patch is active: `001-frame-state-capture`** (77 insertions, 0 deletions,
+opt-in). It copies the frame's own nametables, palette and pattern window out of
+the PPU at dot 1 of line 0, because at a frame boundary the live accessors return
+the **next** frame's map — a game writes its tiles in vblank, which is the gap
+between one frame finishing and the next starting, and no host callback sits
+inside that gap. Its consumer is the widescreen compositor, `src/crys_ws.c`,
+which cannot reconstruct the playfield from the live accessors. The patch is
+**upstreamable as-is** and its own header is written for the engine's
+maintainers; the project-side record is `patches/active-patches.md`.
 
 Any patch must be **strictly additive** — it may enable something the engine
 refused, but must not change behaviour for a game that did not ask, because every
@@ -881,8 +1021,26 @@ anything needing Pillow/numpy. Never mix the two interpreters.
 File offset for a CPU address in banked PRG:
 
 ```
-offset = 16 + (bank4k * 0x1000) + (cpu_addr - 0x8000)
+offset = 16 + (bank4k * 0x1000) + (cpu_addr - 0x8000)   # $8000-$BFFF ONLY
 ```
+
+**That line is valid for `$8000-$BFFF` and for nothing else.** For the `$C000`
+slot use the slot's own 4 KB bank and subtract `$C000`; for the fixed bank use
+the last 8 KB:
+
+```
+$C000 slot   offset = 16 + (bank4k * 0x1000) + (cpu_addr - 0xC000)
+fixed bank   offset = 16 + 0x3E000 + (cpu_addr - 0xE000)      # last 8 KB
+```
+
+Measured on this ROM, 2026-10-19: the fixed bank is 4 KB banks `$3E`/`$3F` at
+`$E000`/`$F000`, and `$F443` — the MMC3 IRQ vector target, quoted in research §9.2
+— disassembles at the second offset as `48 8A 48 98 48 8D` (`PHA; TXA; PHA; TYA;
+PHA; STA $E000`), which is that routine. At the first formula it reads
+`EE 28 00 00 EF 30`. **Nothing errors; it decodes into plausible-looking
+instructions**, which is how a wrong bank offset gets believed. `research.md`
+§4.12 carries both correct forms; this short version was the broken one.
+
 
 where MMC3 gives 16 KB PRG slots R6 at `$8000` and R7 at `$C000` with the last
 bank fixed at `$E000`, so the 4 KB bank index must be derived from the *currently
@@ -1002,16 +1160,19 @@ the third-and-a-halfth of that list.
 |------|---------|
 | `CMakeLists.txt` | Game project (root). Wraps the submodule's `runner/cyc/project.cmake` and adds `CXX` + `MODS` + `GAME_ID` + `HOST_EXTRAS`, which that file cannot express |
 | `src/game.toml` | Recompiler config. Currently the display `name` only, with a comment recording why every other key is absent |
-| `src/crys_host_extras.c` | **The only game-specific C in the tree.** The overscan crop (`present`), the `--record-input` recorder, the `CRYS_TRACE` scroll diagnostic (levels 1/2/3) |
+| `src/crys_host_extras.c` | Game-specific host code. The overscan crop (`present`), the `--record-input` recorder, the `CRYS_TRACE` scroll diagnostic (levels 1/2/3), and the widescreen feature's activation plugin |
+| `src/crys_ws.c` | The widescreen feature: the per-location ROM decode, the absolute camera snapshot, and the seam gate. See `docs/research.md` §23 |
+| `src/crys_recon.c` | The playfield rebuilt from the frame's own nametable, CHR and palette. Measured exact to 2.48% over a 3,200-frame town walk. The key to the map the camera has not reached (§20.6.4) |
 | `mods/packages/crystalis.overscan-crop/1.0.0/` | The overscan crop package. Feature `crop-overscan`, `default_enabled = false`, no options — the 248×222 rectangle is measured, not a preference |
+| `mods/packages/crystalis.widescreen/1.0.0/` | The widescreen package. Feature `widescreen`, `default_enabled = false`, `exclusive_group = "display-mode"`, one `aspect` option (stock / 16:9 / 21:9 / 32:9) |
 | `tools/overscan_crop.py` | Locates the box the game draws inside and reports the crop; also compares two frames through one. The record behind § "Display mods" |
-| `tools/play_record.sh` | Play in a window, record the session as a replayable vector **and pin the machine with a save state**. Writes its own window config per run, snapshots the mod catalog, and puts both on every replay command it prints |
+| `tools/play_record.sh` | Play in a window, record the session as a replayable vector **and pin the machine with a save state**. Writes its own window config per run, generates the mod selection (`CRYS_MODS`; empty = stock) into the capture's catalog and `build-cycle/mods` alike, and puts the catalog on every replay command it prints |
 | `tools/state/` | `state_anchor.py` takes save states out of a running window over the host's TCP debug server; `state_check.py` asks whether a replay loaded from one came back to the same machine. Carries its own README. The record behind research §16 |
 | `roms/Crystalis (USA, Europe).nes` | The ROM (gitignored). Payload CRC32 `bbe393db`, SHA-1 `b96979921e09a1037a3de17d86f88a119d1a495a` |
 | `docs/research.md` | Measurements, each with the command that produced it |
 | `docs/plan.md` | The open-items list, in priority order |
-| `patches/` | Active engine patches applied by `setup.sh` (**one**: `001-frame-state-capture`); `active-patches.md` is the record |
-| `external/nesrecomp/` | Pinned engine submodule; **the tree is expected to be dirty** — one active patch, applied by `setup.sh` |
+| `patches/` | Engine patches applied by `setup.sh`. **One active** — `001-frame-state-capture`. `active-patches.md` is the record |
+| `external/nesrecomp/` | Pinned engine submodule; **the tree is expected to be dirty** with the active patch and nothing else |
 | `external/recomp-ui/` | Pinned launcher + in-game menu — never edit in place, never commit in it |
 | `external/mesence/` | MesenCE oracle (gitignored, fetched at setup) |
 | `external/nes-test-roms/` | blargg suite (gitignored, via `setup.sh` or `tools/blargg/run_blargg.py --fetch`) |

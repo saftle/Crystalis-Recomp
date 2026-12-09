@@ -1,31 +1,25 @@
-# 001-frame-state-capture
-#
-# ARCHIVED 2026-10-19. Not applied by setup.sh: patches/archived/ is deliberately
-# outside the patches/*.patch glob. See patches/archived/archived-patches.md for
-# the entry and the revival condition, and patches/active-patches.md for why.
-#
-# WHAT IT DOES. Adds an opt-in copy of ciram, the 32 palette RAM entries and the
-# 8 KB pattern window, taken at dot 1 of visible line 0 -- inside the frame they
-# belong to -- plus four read-only accessors that fall back to the identical live
-# read when nothing enabled it. 77 insertions, 0 deletions.
-#
-# WHY IT EXISTED. cyc_render_nametable() and its two siblings read LIVE state, and
-# at a host callback on a frame boundary that is the NEXT frame's map, because a
-# game writes its tiles, palette and CHR banking in vblank -- the gap between one
-# frame finishing and the next starting. No host callback sits inside that gap:
-# on this ROM frame_begin and frame_end fire on the same dot, measured, and the
-# NMI runs after both.
-#
-# WHY IT IS ARCHIVED. Its only consumer was a widescreen resolver, and that
-# feature was removed: this cartridge has no off-screen world to widen into.
-#
-# TRAP, IF YOU REVIVE IT. runner/cyc/hw_ppu.c is mixed CRLF/LF upstream. Editing
-# it with anything that normalises line endings rewrites the whole file -- it reads
-# as a 2,900-line diff for a 4-line change -- and `git diff` emits LF-only context
-# that `git apply` then cannot match against the worktree. This file's hunk for it
-# carries explicit CRs on every body line for exactly that reason. Keep it a bare
-# -p1 diff: setup.sh applies patches with `git apply` and `git am` would rewrite
-# the submodule's history.
+Add an opt-in snapshot of the frame's own nametables, palette and CHR
+
+cyc_render_nametable(), cyc_render_palette() and cyc_render_chr() read LIVE
+state. A host callback that runs on a frame boundary therefore sees the state
+the NEXT frame will be drawn from, because a game writes its tiles, its palette
+and its CHR banking in vblank -- the gap between one frame finishing and the
+next starting -- and no host callback sits inside that gap.
+
+cyc_render_line_*() and the background capture do not have that problem,
+because they are recorded DURING the frame. This applies the same idea to the
+bytes a host may want to read a frame with: an opt-in copy taken at dot 1 of
+visible line 0, and accessors that read it.
+
+The copy is off until a host asks for it, and every accessor is then the
+identical live read, so a game that does not enable it is unaffected.
+
+  void     cyc_render_capture_frame_state(bool enabled);
+  void     cyc_render_capture_frame_state_now(void);   // from the PPU, at line 0
+  uint8_t  cyc_render_frame_nametable(uint16_t ppu_addr);
+  uint8_t  cyc_render_frame_palette(int entry);
+  uint8_t  cyc_render_frame_chr(uint16_t ppu_addr);
+  uint32_t cyc_render_frame_color(int entry);
 
 diff --git a/runner/cyc/cyc_render.c b/runner/cyc/cyc_render.c
 index 63a1d65..8d5f965 100644

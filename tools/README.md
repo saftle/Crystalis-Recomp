@@ -54,6 +54,170 @@ nametable writes at all** — all 32 `STA $2007` in `$E000`–`$FFFF` are the pa
 blitter at `$F8D0`, and the map writer is in **bank 30**, which MMC3 maps into
 `$C000`. Scan all 32 banks by `STA $2007` density before concluding anything.
 
+## world_camera.py
+
+The 2D version of the above, and the one that found the town's camera actually
+moves continuously in both axes while `world_extent.py` (1D, horizontal) is the
+one that proved it does not have world outside its viewport. It exists because
+the first version of this test failed three different ways before it was
+trustworthy, and each failure is recorded in the docstring:
+
+1. SSD normalised by overlap area — a mean error over a quarter of the picture
+   beats a mean error over all of it, so every search ran to its boundary with
+   "100% agreement". It agreed because it was comparing six pixels.
+2. A template cut from the top-left makes leftward pans unreachable by
+   construction.
+3. A missing `cx0` in the offset arithmetic added 75 px of bias per step, which
+   a chain accumulates without limit and which read as a 1,647-column world.
+
+The self-test is the check that matters: **a frame compared against itself must
+return exactly (0, 0)**. It is the cheapest possible proof the index arithmetic is
+right, and it is what caught all three.
+
+**A fourth one, found when the docstring above was checked rather than trusted.**
+The scale detection read `s = w // 256 if w % 256 == 0 else 1`, and its docstring
+gave a *fictional* failure ("a CRYS_SCALE=2 capture is 504x462" — measured, it is
+512x480, which the rule handles correctly). The invented failure mode is what let
+the real one sit there: **every size this project presents that is not a multiple
+of 256 fell through to 1x** — the 248 crop, and the 394 / 518 / 790 widescreen
+widths. Right by luck at 1x, silently wrong by 2× on the same capture at
+`CRYS_SCALE=2`. The native size is now **looked up in a table of the sizes this
+project can present, and an unrecognised one refuses** rather than guessing;
+`--scale` is the override.
+
+Modes:
+
+```bash
+# a single frame against a reference
+venv/bin/python3 tools/world_camera.py ref.png moving.png
+
+# a whole walk: frame-to-frame, accumulated
+venv/bin/python3 tools/world_camera.py --chain --csv out.csv tmp/x/w_*.png
+```
+
+`--chain` is the mode that produces a camera walk. It needs a known positive and
+a known negative before it is believed: a clean (0,0) self-test and a NO-MATCH
+on an unrelated frame. Both are in the tool's own header.
+
+## screen_identity.py
+
+The instrument that decides whether a neighbouring-screen preview is buildable, and
+the one that **refuted two of this project's own measurements** on the way. Read it
+before designing anything that has to tell one screen from another.
+
+```bash
+venv/bin/python3 tools/screen_identity.py tas/runs/play2/cyc/frames.bin
+venv/bin/python3 tools/screen_identity.py tas/runs/play2/cyc/frames.bin --pic --lo 2400 --hi 3900
+```
+
+It answers two questions about a `--frame-log`:
+
+1. **Does a screen come back with different graphics?** If yes, a cached neighbour is
+   stale on the second visit.
+2. **How long does a screen cut take?** If more than a frame, a snapshot lands
+   mid-transition.
+
+**CIRAM, not the picture, is the default signal** — 2 KB a frame against 120 KB, so
+a 14,434-frame run is 29 MB instead of 1.8 GB — and it ignores sprites, which move.
+`--pic` switches to the picture when the question is about rendering.
+
+Three things it found, all of them refusals:
+
+- **The picture never repeats.** Median lifetime **1 frame**, 924 distinct pictures in
+  14,434 frames. An exact fingerprint is useless on this cartridge.
+- **CIRAM is no better** — 924 snapshots — because the game repaints a nametable
+  column every ~8 frames even when nothing has changed (research §18.5). Both signals
+  need a *tolerance*, and the tolerance is only safe at a cut, never during a pan.
+- **`$6C` is not a screen id.** Research §7.5 calls it a map/scene id, which reads
+  like a free screen identifier. Over the same run it takes **8 distinct values** in
+  18 segments, median lifetime 338 frames — it distinguishes *areas*, and it does not
+  change at a screen cut. Recorded so nobody re-derives it.
+
+**And one number it got wrong the first time**, which is the reason to trust its
+output over prose. A `≥ 40%` picture delta was read as "a screen change" from the
+banded distribution. A focused town dump shows **cuts at 29.6%** and **pans sustained
+at 18–36%** — the bands overlap and magnitude alone cannot separate them. What
+separates them is *shape*: a cut is **one** large frame then calm, a pan is **many**.
+And even that is insufficient, because a pan pauses when the player stops. **The
+tool's `--pic` mode prints the per-frame table; the reasoning is in
+`docs/research.md` §21.3.**
+
+### `--cuts` — the detector that shipped
+
+The cut test is **"a frame that no translation of the previous frame explains"**:
+a camera pan is a pure translation of the nametable, a cut replaces the content.
+Search +-4 px on both axes, take the best residual, and a cut is one that still
+leaves **15%** differing.
+
+It is **scored against known frames** every run, and it is validated live: the
+shipping build (`src/crys_ws.c`) finds **the same 239 frames** this tool does
+over a 14,434-frame playthrough, in two languages, apart from a uniform +1
+frame-numbering offset.
+
+**Three corrections came out of building the feature, and all three were found by
+looking at pictures rather than by reasoning:**
+
+- **A fade is not a screen.** 30 of the 239 cuts have a picture with <=3 distinct
+  colours. A flat picture carries no identity -- two different dark rooms are
+  within a few percent of each other -- and it is not a room.
+- **Cuts come in bursts.** The gap between consecutive cuts is 112 cuts at <=5
+  frames and **zero at 6**. The town entry is four cuts three frames apart and only
+  the last is a screen; the first three are the wipe, and caching one puts a blend
+  of two rooms in the margin.
+- **The direction is the first cut of the burst's.** The player is walking when a
+  transition *begins*; the game swallows the input for its duration.
+
+`--cuts --residual N` prints the residual histogram, so the threshold is justified
+by the distribution rather than picked out of it.
+
+## ws_*.py — the widescreen instruments
+
+Seven instruments for the map margins, and **two of them measured the wrong
+thing until this was written down.** They all read the *presented* picture —
+`--present-out` writes what the window would show, crop and margins included —
+so two things about that picture have to be right before any of them mean
+anything.
+
+**THE PICTURE IS 248 COLUMNS WIDE, NOT 256.** The presented picture carries the
+crop, and the crop takes the native picture's own eight left fill columns out of
+the **middle** of a wide canvas. So the native block starts at
+`(width - 248) // 2` — 135 at 21:9, 73 at 16:9, 271 at 32:9. The old figure,
+`(width - 256) // 2 + 8`, is **four columns too far right**, which cuts the
+margin short; and `ws_strip.py` had it **a whole tile** out.
+
+**THE BACKDROP IS THE BOTTOM-LEFT PIXEL.** The backdrop is the game's palette
+entry 0, and the compositor fills the margin's status-bar band with it — so
+**the bottom-left pixel of the presented frame is always the backdrop**. The
+obvious reference, the pixel at `(2, 2)`, is in the **west margin**, and the
+moment the margin has any art in it that pixel becomes an art colour and every
+backdrop column in the east margin reads as art. A tool that reports the east
+margin as full of art on a frame where it is empty looks exactly like a tool
+that measured something.
+
+| tool | what it answers |
+|---|---|
+| `ws_frames.py` | Where the picture is, where the map's art reaches, and how much of each margin has any in it — frame by frame, over a whole walk |
+| `ws_margins.py` | Whether a margin **mirrors** the picture (the same map column twice) and whether it is empty |
+| `ws_overlap.py` | Whether two frames' columns that name the same map column show the same art — the margin's **provenance** |
+| `ws_region.py` | The same, for one chosen span of columns, with the worst column named |
+| `ws_strip.py` | The same map column from two frames, side by side and magnified |
+| `ws_seam.py` | Whether the seam between the margin and the picture is an outlier among the picture's own column boundaries |
+| `ws_placement.py` | Where the map column really is, from two frames of the same static screen |
+| `ws_agree.py` | The margin against the centre, over a whole run |
+| `ws_map_rom.py` | Whether the map's tile data is in the ROM as plain bytes — **it is not**, in any of five shapes (research §22.7) |
+| `ws_expand_oracle.py` | Whether a call to the game's own map expansion produced a map row the game had **not drawn yet** — the map ahead (research §22.12) |
+
+**`ws_frames.py` and `ws_margins.py` also had a row/column transposition**, and
+it was invisible: `art[0:pic0]` is a run of **rows**, not the margin's columns,
+so the "west margin" count was the picture's top rows and the "east margin"
+count was **always zero** — the east slice ran past the bottom of the image.
+Both now index `art[:, a:b]`.
+
+**The rule these four mistakes make:** an instrument's reference has to be
+checked against the thing it is meant to reference. The geometry was four
+columns out, the backdrop was a pixel in the wrong place, the margins were
+rows, and every one of them produced a number that read as a measurement.
+
 ## world_extent.py
 
 The one test that answers "does this game have world outside its viewport", and it
@@ -151,6 +315,34 @@ pass `CRYS_UNLIMITED=0` for the cap back.
 | `CRYS_VECTOR` | replay a recorded `--input` **through the window**, unattended |
 | `CRYS_TCP` | the window's debug server. **One client at a time** |
 | `CRYS_EXTRA` | any other flags — and they reach every printed replay command |
+| `CRYS_MODS` | which mods are on: a feature-id list (`crop-overscan`, `widescreen`), **generated** into `state.toml` per run (below). Unset or empty is **stock** — native 256 presentation; no mod is on unless named |
+| `CRYS_ASPECT` | widescreen aspect when enabled: `stock` \| `16:9` \| `21:9` \| `32:9` (default `16:9`) |
+| `CRYS_REDRAW_EDGES` | `on`\|`off`: repaint the flickering entering-edge art columns from the decode (default `on`) |
+| `CRYS_LOAD_STATE` | save state to load in the window at start (over TCP — `--load-state` forces headless), so a capture begins mid-game. Vector stamps are shifted by the state's frame counter so the printed replay reproduces |
+
+**The mod selection is generated, not inherited.** The window reads
+`build-cycle/mods/state.toml` beside the executable — shared mutable state
+that the last session (launcher, in-game menu, or an older capture) left
+behind — so a capture used to run with whatever mods the previous session
+happened to select, and nothing in the run said so. `CRYS_MODS` (the sibling
+project's `SDB_MODS`, ported 2026-12-09) makes the selection the script's:
+it writes a fresh `state.toml` (enabled flags from the list, `[feature.values]
+aspect` directly beneath the widescreen feature when on) into the capture's
+private `mods/` **and** into `build-cycle/mods/` before the run, and prints
+`mods on: ...` at the top. The window rewrites the shared file on exit; the
+next run overwrites it again. A typo in `CRYS_MODS` fails before launch with
+the valid list. **Unset means stock**: no capture runs a mod unless the
+command names it.
+
+```bash
+# stock 4:3, native columns (incl. the left-fill stripe), no wide canvas
+# (this is also the default -- no mod is on unless named):
+CRYS_SHOT_EVERY=10 CRYS_ANCHOR=0 ./tools/play_record.sh stock43
+# the 248x222 crop only:
+CRYS_MODS=crop-overscan ./tools/play_record.sh cropped
+# widescreen at 21:9:
+CRYS_MODS=widescreen CRYS_ASPECT=21:9 ./tools/play_record.sh wide219
+```
 
 Traps baked into the script, each of which cost something:
 
@@ -189,6 +381,84 @@ anchor tool on its own.
 Save-state anchors for `play_record.sh`, so a capture pins the **machine** and not
 only the inputs. See `tools/state/README.md` for the measurements, and
 `docs/research.md` §16 for the record.
+
+## frame_gen/ — MesenCE probes
+
+`run_frames.sh` exports reference frames. The three Lua probes alongside it are
+for asking the *oracle* questions the cycle backend cannot be asked, and all
+three take `OUT` and write a file — `--testRunner` stdout carries no logs.
+
+Run them through the sandbox in **The MesenCE sandbox** section below: the
+sandbox must own the binary, `cd` in before running it, and take an **absolute**
+ROM path. Copy the script into the sandbox and reference it by bare name.
+
+| Probe | Answers |
+|---|---|
+| `lua_probe.lua` | What does this MesenCE build's Lua API actually call things? Dumps every enum, then tries to register one callback per candidate `(memType, range)`. **Run it before writing any other probe.** |
+| `vram_trace.lua` | Does the game rewrite the nametable while the camera moves, or draw once and leave it? Logs every contiguous run of `$2007` writes with its destination. |
+| `zp_watch.lua` | Which routine draws this, and what does *it* think it is drawing? Dumps PC + registers + a configurable set of zero-page variables at the moment of a `$2007` write. |
+
+```bash
+# once, to learn the API surface
+xvfb-run -a ./Mesen --testRunner "$ROM" lua_probe.lua          # -> /tmp/lua_probe.txt
+
+# does the town redraw its nametable as the camera pans?
+OUT=tmp/x/vt.txt TAS_LUA=tmp/x/frames.lua MAXF=6000 \
+  xvfb-run -a ./Mesen --testRunner "$ROM" vram_trace.lua
+
+# what did the screen builder believe it was drawing, on one frame?
+OUT=tmp/x/zp.txt TAS_LUA=tmp/x/frames.lua MAXF=450 TARGETF=441 MODE=row \
+  xvfb-run -a ./Mesen --testRunner "$ROM" zp_watch.lua
+```
+
+`TAS_LUA` is a Lua file returning a table of per-frame button masks, MSB-first
+`A=0x80 B=0x40 Select=0x20 Start=0x10 Up=0x08 Down=0x04 Left=0x02 Right=0x01`
+— the same convention as `tools/tas/mesen_tas.lua`. Omit it and nothing is
+pressed.
+
+**These three earned their place by finding things, and the prober found a bug in
+itself first.** `lua_probe.lua` dumped `callbackTypes: exec=2 read=0 write=1` —
+**there is no `writeMemory`**, which is what `vram_trace.lua` and `zp_watch.lua`
+correctly use, and what the prober itself had been passing. MesenCE accepted the
+nil and defaulted it to `write`, so the probe ran, wrote a plausible file, and was
+wrong. **A nil argument that happens to be accepted is worse than one that
+errors**, because nothing tells you the name was invented.
+
+**The same trap runs the other way, and it is why "the callback fired" is not
+evidence the name is valid.** In `memTypes`, `nesPpuDebug=265` *is* present — and
+it is the one candidate whose registration **fails**. The candidates that fire are
+`ppu` and `ppuDebug`, which are **not in the enum at all**, so they are nils taking
+the same fallback. **Compare against the dumped enum, not against the callback
+count.** An earlier note in this file read that result the other way round and
+concluded the *name* was the typo; the name was right and the probe's other three
+candidates were wrong.
+
+`zp_watch.lua` on a 60-frame boot independently located the palette blitter at PC
+`$F8EF` writing `$3F00`, the routine research.md §4.10 records at `$F8D0`.
+
+**Pin the names you use against the dump before trusting a probe that used them.**
+`vram_trace.lua` and `zp_watch.lua` both use `emu.callbackType.write` (correct) and
+`emu.memType.ppuDebug` (a nil that works only by the fallback above). That is
+enough to produce §18.5's data and it is real data — but the second one is riding
+an unspecified default, so if MesenCE ever validates that argument the probes stop
+working **silently**. Replace `ppuDebug` with the dumped `nesPpuDebug` before
+either is relied on again.
+
+**`vram_trace.lua` shipped broken twice and a run proves nothing.** Its first
+two versions produced runs of length 1 for every single write — `flush()` on
+each `$2006` write, then a continuity test (`pending.addr == vl`) that is always
+false because `vl` was already incremented past it. Both looked like working
+tools, because both wrote a plausible file. Check `MINN` actually filters
+something before believing a run: a log of a thousand one-byte blits is not a
+finding, it is an artefact of the probe.
+
+**`MODE=run` is the default and `MODE=row` is the one to reach for.** `row`
+assumes 32-byte nametable rows, which is wrong for any game with a non-standard
+tilemap; `run` logs the first write of each contiguous run, which needs no
+assumption about tile geometry. `zp_watch.lua`'s default `ZP` list is
+Crystalis's screen-builder working set (`$8C/$8D` destination, `$8E/$8F` source,
+`$72` row width, `$73` row count, `$06FE` per-screen tile offset) — **override
+`ZP` for another cartridge** rather than editing the script.
 
 ## The MesenCE sandbox, when it arrives
 

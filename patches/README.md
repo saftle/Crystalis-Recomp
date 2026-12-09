@@ -2,25 +2,27 @@
 
 > **Early.** The cycle backend builds, boots and runs the stock ROM on accurate
 > timing. Nothing beyond that is claimed yet — see
-> [`docs/plan.md`](docs/plan.md) for what is actually verified and what is
+> [`docs/plan.md`](../docs/plan.md) for what is actually verified and what is
 > still open.
 
 ## Engine patches
 
-**None active**, and `external/nesrecomp` is pristine at its pinned revision.
+**One active**: [`001-frame-state-capture.patch`](001-frame-state-capture.patch),
+documented in [`active-patches.md`](active-patches.md). It adds an opt-in copy of
+the nametable, palette and pattern window as the frame **drew** them, because the
+live accessors return the *next* frame's state at a host callback on a frame
+boundary — a game writes them in vblank, and no callback sits inside that gap.
+77 insertions, 0 deletions, verified inert.
 
-**One archived**: [`archived/001-frame-state-capture.patch`](archived/001-frame-state-capture.patch),
+A patch is applied here while it is on its way upstream, and the patch file's own
+header is written for the engine's maintainers, not for this project. The
+project-side record is [`active-patches.md`](active-patches.md).
+
+**One archived**: [`archived/002-window-follows-picture.patch`](archived/002-window-follows-picture.patch),
 documented in [`archived/archived-patches.md`](archived/archived-patches.md). It
-added an opt-in copy of the nametable, palette and pattern window as the frame
-**drew** them, because the live accessors return the *next* frame's state at a
-host callback on a frame boundary — a game writes them in vblank, and no callback
-sits inside that gap. 77 insertions, 0 deletions, verified inert.
-
-It was archived because its only consumer was a widescreen resolver, and that
-feature was removed once the measurements showed this cartridge has no off-screen
-world. The finding is kept; the code is parked. A patch must be **strictly
-additive** so a reviewer can read the diff and see that no existing title moves —
-meeting that bar is not an argument for keeping a patch whose consumer is gone.
+resizes the SDL window when the presented picture's size changes. It is dormant
+because the widescreen feature stopped changing size mid-run — the fix was to ask
+for a fixed width once — so the bug it fixes is unreachable rather than absent.
 
 ## The workflow
 
@@ -55,6 +57,9 @@ feature itself, or the patch needs rebasing. Both are worth knowing.
 5. **On its way upstream.** A local patch is a proposal in waiting. If it lingers
    past the point where it is useful, delete it and re-implement against the
    engine.
+6. **The patch file stays upstreamable.** Its header describes the change in the
+   engine's terms and carries none of this project's history; the project-side
+   record is `active-patches.md`.
 
 ## Reviving an archived patch
 
