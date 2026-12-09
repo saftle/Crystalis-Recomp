@@ -1289,7 +1289,7 @@ __attribute__((destructor)) static void crys_report(void)
  * current location from ROM (metatile screens through the tileset tables,
  * with the game's flag-alternative substitution) and renders it at the
  * camera's absolute position, so the margins show the map ahead of the
- * camera as well as behind it. Outside the location rectangle is backdrop:
+ * camera as well as behind it. Outside the location rectangle is solid black:
  * the clip is the fallback, and inventing map there would be worse than
  * nothing (see the header above and research sections 19-23 for the three
  * times this question was answered wrongly before the game's own writes
@@ -1388,12 +1388,22 @@ static int crys_ws_paint(uint32_t *out, int width, int height, int native_x0,
             for (int x = 0; x < width; x++) {
                 int off = x - native_x0;
                 if (off >= 0 && off < 256) continue;
-                row[x] = cyc_render_frame_color(0);
+                row[x] = 0xFF000000u;   /* solid black outside the
+                                           * location, as everywhere */
             }
         }
-        for (int y = 0; y < 240 && y < height; y++)
-            memcpy(out + (size_t)y * width + native_x0, native + (size_t)y * 256,
-                   256 * sizeof(uint32_t));
+        /* Native cols 8..255 only: cols 0..7 are the PPU left-fill --
+         * on a declined frame there is no decode to replace them with,
+         * and copying the fill through left a cream stripe between the
+         * black margin and the picture (measured live11 f2569, a 1x1
+         * interior where the gate always declines). Solid black, like
+         * every other outside area. */
+        for (int y = 0; y < 240 && y < height; y++) {
+            uint32_t *row = out + (size_t)y * width + native_x0;
+            for (int i = 0; i < 8; i++) row[i] = 0xFF000000u;
+            memcpy(row + 8, native + (size_t)y * 256 + 8,
+                   248 * sizeof(uint32_t));
+        }
         return 1;
     }
     crys_ws_compositor(out, width, height, native_x0, 0);

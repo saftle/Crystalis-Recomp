@@ -440,9 +440,11 @@ that survive from §20:
   under motion it differs from stock only in gate-flagged columns.
   Status band native cols never redraw, but its MARGINS paint the
   decoded world beside the status bar (`shownY+y`, clipped) — canvas
-  rows 224–225 stay backdrop there so the `ws_*` tools' backdrop
-  reference pixel keeps working.
-* **Outside the location rectangle is backdrop — clip, never pad.** The
+  rows 224–225 stay solid black there so the `ws_*` tools' backdrop
+  reference pixel keeps working (and solid black is what every
+  outside-rectangle area is: palette entry 0 varies per location —
+  green in town, brown elsewhere — and read as a coloured frame edge).
+* **Outside the location rectangle is solid black — clip, never pad.** The
   game's clamps overshoot by design (X−8, Y+40) into a padding screen the
   game itself can display at the native edges; a margin must clip to
   `[0, W*256) x [0, H*240)` and never show padding art. 1x1 locations need

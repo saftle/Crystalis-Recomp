@@ -19,7 +19,7 @@
  * applied at decode time) with the frame's captured palette. The margin
  * shows the map on both sides of the window, ahead of the camera included,
  * at the game's absolute coordinates. Outside the location rectangle is
- * backdrop: the clip is the fallback, and 1x1 locations need no special
+ * solid black: the clip is the fallback, and 1x1 locations need no special
  * case.
  *
  * The centre of the canvas stays the machine's own picture, copied verbatim
@@ -268,10 +268,11 @@ static int crys_ws_build(int loc, const uint8_t *flags, const uint8_t *dims)
  * in native cols, but the WORLD continues beside it: margins on status
  * rows paint the decoded world at shownY+y, clipped to the rectangle,
  * so the status bar sits in a continuing landscape instead of backdrop
- * (the modern-HUD look). Canvas rows 224-225 stay backdrop in the
+ * (the modern-HUD look). Canvas rows 224-225 stay solid black in the
  * margins on every frame: the ws_* diagnostic tools read the presented
- * frame's bottom-left area as their backdrop reference (palette entry
- * 0), and that pixel must stay backdrop for them to work. */
+ * frame's bottom-left area as their backdrop reference, and that pixel
+ * must stay the same colour as every other outside-rectangle area
+ * (solid black) for them to work. */
 
 /* THE GATE COMPARISON. The decoded location against the machine's own
  * nametable tiles and attribute bits, over the 24 playfield tile rows the
@@ -561,7 +562,7 @@ static uint32_t crys_ws_pixel(int wx, int wy)
  * location at the displayed scroll: worldX = shown + canvas offset,
  * worldY the
  * picture row's world row inside its screen. Outside the location
- * rectangle: backdrop. */
+ * rectangle: solid black. */
 /* Sprite coverage mask over the native picture, from the frame's own
  * OAM and pattern capture. Decode repaint must never paint over a
  * sprite pixel: the repainted bands are background only, and in steady
@@ -694,7 +695,8 @@ int crys_ws_compositor(uint32_t *out, int width, int height, int native_x0,
             if (y >= crys_ws_map_rows && native_col) continue;
             if (!decode_col) continue;   /* machine's own pixels */
             if (anchor_row && (off < 8 || off >= 256)) {
-                rowout[x] = cyc_render_frame_color(0);
+                rowout[x] = 0xFF000000u;   /* solid black, like every
+                                              * other outside-rect area */
                 continue;
             }
             /* A sprite pixel is the machine's own too: repainting
@@ -705,14 +707,15 @@ int crys_ws_compositor(uint32_t *out, int width, int height, int native_x0,
             long wx = (long)s_shown_x + off;
             if (wx < 0 || wx >= wpx || wy < 0 || wy >= hpx) {
                 /* Outside the location rectangle. In the margins and
-                 * the fill stripe that is backdrop (there is no machine
+                 * the fill stripe that is solid black (there is no machine
                  * pixel to keep). Over native cols 8..255 it is the
                  * machine's own cyclic-nametable art -- stock shows it,
                  * so keep it: painting backdrop there replaced the
                  * last native column(s) at the location's edge every
                  * frame (measured: col 255, 187 rows, steady state). */
                 if (native_col) continue;
-                rowout[x] = cyc_render_frame_color(0);
+                rowout[x] = 0xFF000000u;   /* solid black, not the
+                                              * backdrop colour */
                 continue;
             }
             rowout[x] = crys_ws_pixel((int)wx, wy);

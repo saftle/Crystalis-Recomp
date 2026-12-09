@@ -4956,10 +4956,14 @@ paint the decoded world beside the status bar (`wy = shownY + y`, clipped
 to the rectangle) instead of backdrop, so the HUD sits in a continuing
 landscape. Native cols in the status band stay the machine's own (the
 host copy already forced that); the paint is margin+stripe only. Canvas
-rows 224–225 stay backdrop in the margins: the `ws_*` tools read the
+rows 224–225 stay solid black in the margins: the `ws_*` tools read the
 presented frame's second-from-bottom-left pixel as their backdrop
-reference, and it must stay palette entry 0. Verified: predictor agrees
-everywhere except the ty37 sprite row, anchor pixel stays backdrop,
+reference, and it must stay the same colour as every other
+outside-rectangle area. Outside the rectangle everywhere (margins,
+stripe, gate-declined frames) is solid black, not palette entry 0 —
+entry 0 is per-location (green in town, brown elsewhere), so backdrop
+colour there read as a coloured frame edge. Verified: predictor agrees
+everywhere except the ty37 sprite row, anchor pixel is solid black,
 windowed replay shows the world beside the status bar.
 
 Verification (live4 vector + slot, headless present-out vs stock
