@@ -108,7 +108,17 @@
     demo/replay system (`.crysdemo` archives, menu/CLI/TCP), replay of a
     recorded playthrough byte-identical by `--hash-out`, TCP cycle and
     browser screenshot verified; suffix-offset trap recorded in
-    `docs/verification.md`.
+    `docs/verification.md`. Step 6 skipped by decision (2026-12-10).
+    Step 7 done, scoped by measurement: guest cursor-wrap truncation
+    exists (29 saturated frames) but the shipped feature fixes only
+    the hardware 8-per-scanline drops (91 frames), by redrawing live
+    OAM over the background capture — frame-log identical with it on,
+    98 presented frames differ (82 in the overflow windows, ≤9 px on
+    the other 16), and in widescreen mode it is blit-only onto the
+    compositor's canvas (wide output identical to ws-only; the
+    whole-block stamp that broke redraw-edges was measured and
+    replaced). The captured-list model was measured and discarded
+    (ghosts hidden sprites under this game's per-frame OAM rebuild).
 
 ## Completed items
 

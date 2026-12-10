@@ -1,0 +1,60 @@
+# crystalis.remove-sprite-limit - draw every OAM sprite, no scanline cap.
+#
+# WHAT IT IS. The NES draws at most 8 sprites per scanline; past that
+# the PPU drops the rest. On Crystalis that bites on 91 frames of the
+# recorded playthrough (peak 19 sprites on one line, in the overworld
+# after the cave), and the dropped sprites flicker as the camera moves
+# them across the limit.
+#
+# This feature redraws the presented picture from the machine's own
+# sprite-free background capture plus every live OAM sprite, in OAM
+# priority order and with no scanline limit. It reads the same OAM
+# list the PPU drew from, at present time, so persistence and hiding
+# stay the game's own. Presentation only: the frame log is
+# byte-identical with the feature on or off.
+#
+# HONEST LIMIT. The game's DrawMetasprite cursor also wraps past slot
+# 63 on 29 frames, and parts after the wrap were never computed into
+# OAM at all; those cannot be recovered from OAM and are not claimed
+# here. Recovering them would need the sister project's
+# cursor-pinning capture, whose presented-list model does not fit
+# this game's per-frame OAM rebuild (measured: it ghosts sprites the
+# game has since hidden). This feature fixes the hardware-limit
+# drops only.
+#
+# This package is DATA ONLY -- a declaration of a feature whose
+# implementation is src/crys_flicker.c, compiled into nes_game and
+# registered by the stable id below. A .nesmod archive cannot carry
+# native code (see the framework's docs/MOD_PACKAGES.md), so the
+# licence here necessarily matches the licence of the code that does
+# the work; it is not separately licensed.
+
+format_version = 1
+id = "crystalis.remove-sprite-limit"
+version = "1.0.0"
+name = "Remove sprite limit"
+author = "Crystalis Recomp"
+description = "Draws every OAM sprite host-side with no 8-per-scanline limit, so sprites the hardware would drop are shown. Presentation only; the guest is untouched. (Parts the game itself never emits when its OAM cursor wraps are not recovered.)"
+license = "PolyForm-Noncommercial-1.0.0"
+resolver = "declarative"
+save_compatibility = "shared"
+
+# Lowercase CRC-32 of the cartridge payload after the iNES header.
+[[target]]
+game_id = "crystalis"
+rom_crc32 = "bbe393db"
+
+[[feature]]
+id = "remove-sprite-limit"
+name = "Remove sprite limit"
+description = "Draw every OAM sprite host-side; no sprites dropped by the 8-per-scanline hardware limit."
+group = "Display"
+default_enabled = false
+
+# An ACTIVATION plugin registered with nes_mod_register_activation_plugin().
+# It arms the redraw (and the background capture it reads); the reset
+# callback stands it down. No hook sites are needed: the feature reads
+# live OAM at present time.
+[[plugin]]
+feature = "remove-sprite-limit"
+id = "crystalis.remove-sprite-limit"

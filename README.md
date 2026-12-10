@@ -16,7 +16,7 @@ You bring the ROM. Nothing from the cartridge ships here.
 | **Runs** | boots, plays the intro, reaches the `CRYSTALIS` title screen and its `START / CONTINUE` menu by frame 2500; complete routes through dungeon, town, shop, save, death and restart |
 | **Timing** | ~29,780 cycles/frame against an NTSC model value of 29,780.5 |
 | **Verified against** | MesenCE 2.2.1 — a 60-frame boot (CIRAM and OAM byte-exact) **and** two played sessions (2,895 and 14,434 frames; picture median 15 px over 1,085 gameplay frames). Byte state diverges progressively in both — every class understood, none visible. See [Verification](#verification) |
-| **Mods** | five, all off by default — an overscan crop (248×222) and widescreen (16:9 / 21:9 / 32:9) with the map in the side margins, decoded from ROM ahead of the camera, which are mutually exclusive; plus CRT/composite and pixel-art upscaler filters that compose with either, and a PPU-overclock timing change |
+| **Mods** | six, all off by default — an overscan crop (248×222) and widescreen (16:9 / 21:9 / 32:9) with the map in the side margins, decoded from ROM ahead of the camera, which are mutually exclusive; plus CRT/composite and pixel-art upscaler filters and a sprite-limit removal that compose with either, and a PPU-overclock timing change |
 | **Engine patches** | four — `001-frame-state-capture`, an opt-in copy of the frame's own nametables/palette/CHR window (the live accessors return the *next* frame's state at a frame boundary); `002-game-default-audio-synthesis`, which lets this title declare band-limited audio as its default below the player's saved choice; `003-controller-clock-during-extra-scanlines`, which keeps the pad clocked while a PPU overclock's added lines freeze the audio clock; and `004-menu-item-capacity`, which raises the runtime menu's row array so a per-entry cheat menu cannot silently crowd out Quit/Save states. All strictly additive and upstreamable as-is; see [`patches/active-patches.md`](patches/active-patches.md) |
 | **Open bugs** | none known in gameplay — caveats are the verification bound above and plan items 6b/8 (an engine accessor bug that does not affect the shipped features, and the unmeasured anchor horizon) |
 
@@ -137,18 +137,20 @@ off, the build is byte-identical to the unmodded game.
 | **PPU overclocking** | Extra blank scanlines before the NMI (0–262), giving the guest more CPU time per frame. Deliberately changes console timing — off by default, not hardware-accurate; measured on this cart, the story intro runs ~40 frames ahead at 262 lines |
 | **Cheats** | RetroArch `.cht` files (132 entries shipped, all off — one in-game menu row each): freezes, conditional writes, Game Genie / Pro Action Replay spellings. This one writes guest RAM on purpose; off is byte-identical to stock |
 | **Replays** | Record a session to a self-contained `.crysdemo` (anchor save state + input schedule + mod config) and replay it later from the same point: in-game menu, `--demo-record/--demo-play/--demo-list`, or TCP `demo` commands |
+| **Remove sprite limit** | Draws every OAM sprite with no 8-per-scanline hardware limit (91 frames of the recorded route exceed it). Presentation only. The game's own OAM-cursor wrap (29 saturated frames) is not recovered — those parts never reach OAM |
 
 ## What this recomp adds
 
-Four mods in the launcher's **Mods** screen are display features, all
+Five mods in the launcher's **Mods** screen are display features, all
 **off by default**.
 The crop and widescreen are mutually exclusive display modes; the CRT
 filter and the upscaler compose with either (and each other), running as
-the last stage of the present chain over whatever picture they present.
-None of the four touches guest state: `--frame-log` is byte-identical
-with any of them on. A fifth mod, PPU overclocking, is different: it
-deliberately changes console timing (below). With everything off, the
-build is the unmodded game.
+the last stage of the present chain over whatever picture they present,
+and sprite-limit removal redraws that picture's sprites with no
+scanline cap. None of the five touches guest state: `--frame-log` is
+byte-identical with any of them on. A sixth mod, PPU overclocking, is
+different: it deliberately changes console timing (below). With
+everything off, the build is the unmodded game.
 
 ### Picture filters (CRT + upscaler)
 
@@ -166,6 +168,28 @@ Both change the picture's size: set the window scale to 1 (the filter
 expensive one, tens of ms a frame on a wide canvas — the sister project's
 measured table is in its research §38); the frame-log gate above holds
 regardless.
+
+### Remove sprite limit
+
+*Mods screen → Display (`crystalis.remove-sprite-limit`, `--remove-sprite-limit`)*
+
+The NES draws at most 8 sprites per scanline; past that the PPU drops
+the rest. This cart exceeds the limit on 91 frames of the recorded
+playthrough (peak 19 on a line, research §8), and the dropped sprites
+flicker as the camera moves them across it. This feature redraws the
+presented picture from the machine's sprite-free background capture
+plus every live OAM sprite, in OAM priority order and with no
+scanline limit — the same list the PPU drew from, minus its cap. The
+guest is untouched (`--frame-log` byte-identical with it on), and it
+composes with the crop and widescreen like the picture filters do.
+
+The honest limit: DrawMetasprite's own cursor wraps past slot 63 on
+29 frames, and parts after the wrap were never computed into OAM —
+those cannot be recovered from OAM and are **not** claimed here
+(measured; see `docs/verification.md`). Recovering them would need
+the sister project's cursor-pinning capture, whose presented-list
+model does not fit this game's per-frame OAM rebuild: measured
+directly, it ghosts sprites the game has since hidden.
 
 ### PPU overclocking
 

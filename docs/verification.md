@@ -258,6 +258,40 @@ Separate unit from the presentation mods (`src/crys_demo.c` +
 6. **Not a replacement for `tools/play_record.sh`** (plan item 10):
    no screenshots, no trace, no two-state anchor+probe check.
 
+## Verifying remove sprite limit
+
+Presentation only: the redraw reads live OAM and the background
+capture at present time; it writes no guest state and needs no hooks.
+
+1. **Guest untouched**: `--frame-log` over `crys_playthrough`
+   byte-identical to the unmodded baseline with the feature on
+   (the step-0 hash). This is stronger than the sister project's
+   flicker mod, whose culling half changes guest timing by design.
+2. **Effect is exactly the hardware drops**: presented frames
+   (`--present-out --present-every 1`) differ from stock on **98 of
+   2,895** frames — 82 inside the measured >8-per-scanline windows
+   (frame-log f1903–1910 and f2028–2113; top diff 394 px, restored
+   sprites visible whole), and 16 frames outside them at ≤9 px
+   (priority-edge pixels). Every other frame is pixel-identical.
+3. **Wide mode composes, and does not break redraw-edges.** On a wide
+   canvas the stamp blits only OAM sprite pixels onto the compositor's
+   canvas (native columns 0..7 skipped, background never stamped):
+   measured over the playthrough at 21:9, ws+flicker presented output
+   is **identical** to ws-only on every frame — the widescreen margin
+   paint already restores those sprites in native columns, and the
+   decode-painted edge bands survive underneath by construction. (The
+   first implementation restamped the whole native block from the
+   background capture and overwrote the redraw-edges paint with
+   streamer-late tiles; measured, then replaced by the blit-only
+   wide path.) Frame logs: ws-only ≡ ws+flicker ≡ step-0 baseline.
+4. **Honest limit**: DrawMetasprite's cursor wrapping past slot 63
+   (29 frames pinned at 63 visible slots) loses parts guest-side
+   before OAM; those are not recovered and not claimed. A
+   previous-frame-captures presentation was measured and discarded:
+   this game rebuilds OAM every frame, so it ghosts sprites the game
+   has since hidden (a constant 207 px figure on the town-entry
+   frames where the live-OAM redraw diffs 0).
+
 ## Verifying the audio default (band-limited synthesis)
 
 Presentation of the audio stream only; the guest must not move.

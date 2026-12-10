@@ -39,6 +39,10 @@ NVRAM at `$6000-$7FFF` (all header-derived; payload CRC32 `BBE393DB`).
   Replays section + ImGui browser, CLI `--demo-*`, TCP `demo` command).
   Records/replays guest state, never writes it. Not a replacement for
   `tools/play_record.sh` (see `docs/verification.md`).
+- **`src/crys_flicker.c`**: remove-sprite-limit — redraws the presented
+  picture from the background capture plus every live OAM sprite, no
+  8-per-scanline limit. Presentation only (docs/verification.md has the
+  measured scope and its honest limit).
 - **Engine**: submodule pinned at pristine `2cd4149` carrying exactly four
   additive patches, `001-frame-state-capture`,
   `002-game-default-audio-synthesis`,

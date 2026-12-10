@@ -187,6 +187,7 @@
 #include "crys_cheats.h"
 #include "crys_demo.h"
 #include "crys_demo_ui.h"
+#include "crys_flicker.h"
 #include "crys_display.h"
 #include "crys_recon.h"
 #include "crys_ws.h"
@@ -447,6 +448,13 @@ static const uint32_t *crys_present_base(void *ctx, int *width, int *height)
         *height = CRYS_PIC_H;
         return cyc_frame_argb();
     }
+
+    /* Sprite-limit removal (src/crys_flicker.c): redraw the native
+     * block from the background capture plus every attempted sprite.
+     * Returns src unchanged when the feature is off. Runs before the
+     * crop below repoints at the same w/h, so both paths (stock hole
+     * crop, wide canvas) see the redrawn native picture. */
+    src = crys_flicker_stamp(src, w, h);
 
     int l = s_crop_l, t = s_crop_t, r = s_crop_r, b = s_crop_b;
     /* WIDESCREEN: NEVER TAKE THE LEFT HOLE. The hole deletes native
@@ -1306,6 +1314,7 @@ __attribute__((destructor)) static void crys_report(void)
     crys_display_report();
     crys_cheats_report();
     crys_demo_close();
+    crys_flicker_report();
     if (s_recon_frames)
         fprintf(stderr, "crys: the reconstruction over %ld frames: %ld of %ld pixels "
                         "differ (%.3f%%)\n", s_recon_frames, s_recon_bad, s_recon_n,
@@ -1690,6 +1699,7 @@ static const CycHostOption CRYS_OPTIONS[] = {
     { "--demo-record", true, "record a demo capture to replays/<name>.crysdemo" },
     { "--demo-play", true, "replay a demo capture from a .crysdemo file" },
     { "--demo-list", false, "list available demo captures and exit" },
+    { "--remove-sprite-limit", false, "draw every attempted sprite host-side, so characters are never truncated or dropped by the 8-per-scanline limit" },
 };
 
 static bool crys_option(void *ctx, const char *name, const char *value)
@@ -1726,6 +1736,12 @@ static bool crys_option(void *ctx, const char *name, const char *value)
         }
         crys_oc_apply((int)v);
         return true;
+    }
+    {
+        /* Sprite-limit removal is a separate translation unit
+         * (src/crys_flicker.c); -1 means "not ours". */
+        int rc = crys_flicker_option(name, value);
+        if (rc >= 0) return rc != 0;
     }
     {
         /* The demo system is a separate translation unit; it runs before
@@ -2032,6 +2048,8 @@ static void register_crys_mods(void)
     nes_mod_register_activation_plugin("crystalis.upscaler", crys_display_enable_scaler);
     nes_mod_register_reset_callback(crys_oc_disable);
     nes_mod_register_activation_plugin("crystalis.ppu-overclock", crys_oc_enable);
+    nes_mod_register_reset_callback(crys_flicker_disable);
+    nes_mod_register_activation_plugin("crystalis.remove-sprite-limit", crys_flicker_enable);
     crys_ws_register_sprite_hooks();
 
 }
