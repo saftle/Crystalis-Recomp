@@ -206,6 +206,8 @@ that measured something.
 | `ws_agree.py` | The margin against the centre, over a whole run |
 | `ws_map_rom.py` | Whether the map's tile data is in the ROM as plain bytes — **it is not**, in any of five shapes (research §22.7) |
 | `ws_expand_oracle.py` | Whether a call to the game's own map expansion produced a map row the game had **not drawn yet** — the map ahead (research §22.12) |
+| `ws_true_camera.py` | The true camera from a `--frame-log-at mesen` log: `$3C–$3F` clamped camera vs latched shown scroll vs `$3A/$3B` offsets, at lags −1/0/+1 (research §23.7, from `tmp/ws-fix/measure1.py`) |
+| `ws_present_check.py` | Presented-frame checks for the decode compositor: centre pixel-exact vs stock, margin art coverage, seam vs interior column diffs (research §23.8 verification tables; generalised from `tmp/ws-fix/decode_check.py`) |
 
 **`ws_frames.py` and `ws_margins.py` also had a row/column transposition**, and
 it was invisible: `art[0:pic0]` is a run of **rows**, not the margin's columns,
