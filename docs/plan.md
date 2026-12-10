@@ -70,6 +70,23 @@
    the experiment; two of the same capture at different gaps only
    re-measures the lag.
 
+10. **Port the sister project's mods.** In order: (1) band-limited audio as
+    the passive default (SDB patch 007 renumbered `002`, declared in host
+    extras; the synthesizer itself is already upstream at this pin);
+    (2) CRT + upscaler picture filters; (3) PPU overclock, with SDB patch
+    006 renumbered `003` (controller clock in the extra scanlines) landed
+    first; (4) cheats; (5) the demo/replay system; (6) widescreen `fit` and
+    `locked`-camera options on top of the shipped §23 decode; (7) a
+    character-flicker mod, scoped by measuring whether Crystalis throttles
+    its own sprites or only hits the hardware 8-per-scanline limit (research
+    §8); (8) diorama, experimental. Skipped deliberately: `sdb_text`
+    translation and patch 005 (single English cartridge), SDB's archived
+    legacy patches. Step 0 baseline (2026-12-10, regenerable bins in
+    `tmp/step0/`): frame-log SHA-256 — boot60 `a9ea91b4…` (8,129,532 B),
+    playthrough `fb9ae178…` (392,249,352 B, 29,779.7 cy/f, repeat-identical),
+    playthrough2 `771bd7f7…` (1,955,691,540 B, 29,780.0 cy/f), all 100%
+    native; presented sizes 256×240 stock / 248×222 crop / 518×222 wide.
+
 ## Completed items
 
 Decision rationale lives in `research.md` / `widescreen.md`, keyed to the
