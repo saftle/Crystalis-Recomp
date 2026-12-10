@@ -33,6 +33,29 @@ name = "Crystalis (USA, Europe)"
 #   nes_game ROM --frames 5000 --ram-init zeros --miss-log seeds.txt
 cycle_seed_file = "cycle_seeds.txt"
 
+# Widescreen margin sprites: read-only capture at DrawMetasprite's per-part
+# loop tops (bank $0E at $8000: normal $8331, mirrored $8380), before the
+# game's own cull. Content-keyed (length + crc32), no id (sites bind to
+# plugins by address). The callbacks only read regs/RAM and return 0, so
+# the guest executes every instruction unchanged.
+[[mod_function_hook]]
+addr = 0x8331
+length = 10
+crc32 = 0xE5DED76F
+
+[[mod_function_hook]]
+addr = 0x8380
+length = 10
+crc32 = 0x53F899F2
+
+# DrawMetasprite entry ($8268): X = object index on entry. The capture
+# callback pins the current object + sub-draw counter there; the loop
+# hooks above key their records by it.
+[[mod_function_hook]]
+addr = 0x8268
+length = 10
+crc32 = 0xE3C14BD0
+
 # Deliberately absent, and each absence is a finding waiting to be made:
 #
 #   [[mod_function_hook]] sites

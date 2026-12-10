@@ -71,8 +71,14 @@
 #   CRYS_UNLIMITED  1 runs until you CLOSE THE WINDOW, ignoring CRYS_FRAMES and
 #                   omitting --exit-after          (default 1; set 0 for a cap)
 #   CRYS_SHOT_EVERY PRESENT every N frames          (default 10)
-#   CRYS_SCALE      window scale for the capture    (default 1; raise to 2 if
-#                   272x256 is awkward to play; the PNGs get ~4x the bytes)
+#   CRYS_SCALE      window scale for the capture    (default 1, but 2 when
+#                   widescreen is on: at scale 1 the window drawable can
+#                   come up 1px short of the 394px texture (393), the
+#                   engine falls back to fractional fit, and SDL drops
+#                   source column 196 -- a 1px seam that shears whatever
+#                   crosses it, measured live20 frames 2663-2665. Raise
+#                   to 2 manually if 272x256 is awkward to play; the
+#                   PNGs get ~4x the bytes)
 #                   This is a real parameter of the capture, not a nudge: the
 #                   window's config is written from scratch per run (see below)
 #                   rather than derived from build-cycle/config.ini, so nothing
@@ -258,6 +264,13 @@ for tok in ${WANT//,/ }; do
     case " $MODS_ON " in *" $tok "*) ;; *) MODS_ON="$MODS_ON $tok" ;; esac
 done
 MODS_ON="${MODS_ON# }"
+
+# Widescreen defaults to scale 2 unless CRYS_SCALE was set explicitly:
+# at scale 1 the window drawable can be 1px short of the texture and
+# fractional scaling drops a source column (see CRYS_SCALE above).
+if [ -z "${CRYS_SCALE:-}" ]; then
+    case " $MODS_ON " in *" widescreen "*) SCALE=2 ;; esac
+fi
 
 ASPECT="${CRYS_ASPECT:-16:9}"
 case "$ASPECT" in

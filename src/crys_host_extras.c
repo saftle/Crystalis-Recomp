@@ -29,7 +29,10 @@
  *    WRITES: the map is wider than the screen, and the game STREAMS the map's
  *    columns into the 32-column nametable as the camera walks -- one column
  *    every four frames, one tile of travel, in the direction of travel
- *    (docs/research.md section 19.2).
+ *    (docs/research.md section 19.2). (Superseded in mechanism by section 23:
+ *    the shipped feature decodes the whole location from ROM at the absolute
+ *    camera and renders the margins from that; the paragraphs below are the
+ *    strip-era record.)
  *
  *    The nametable is therefore a WINDOW onto a stationary map, and a wide
  *    canvas shows more of that map beside the character. The margin's art is
@@ -459,9 +462,9 @@ static const uint32_t *crys_present(void *ctx, int *width, int *height)
      * 127 and 135 at 21:9 where both should be 135.
      *
      * Two segments per row, because the columns being dropped are a hole rather
-     * than a prefix. That is also why the canvas is the presented width PLUS the
-     * eight: the block has to be able to hold them for the compositor to paint
-     * and the machine to copy back into. */
+     * than a prefix. (This hole-taking path serves the stock-aspect crop
+     * only: while a wide aspect is chosen, l is forced to 0 above and the
+     * canvas IS the presented width, no +8.) */
     int nx0 = cyc_render_native_origin(w);
     int cut = nx0 + l;                     /* canvas column just past the fill */
     int keep_head = nx0;                   /* the margin to its left, kept */
@@ -595,16 +598,16 @@ static bool crys_rec_start(const char *path)
  * question about every row that carries background, not about two of them. */
 /* Per-frame work for the widescreen feature, once a frame.
  *
- * There is nothing left to learn: the world cache is gone, because the world it
- * was standing in for does not exist (see the header above). What remains is the
- * diagnostic dump and nothing else, and it runs here rather than in the
- * compositor so that --present-every, which only presents some frames, cannot
- * make the capture stale.
+ * The location decode is learned here, every frame (not only presented
+ * ones, so --present-every cannot make the capture stale): crys_ws_learn
+ * snapshots the latch scroll and flags, rebuilds the decoded cache when
+ * they change, ages the margin-sprite records, and the gate comparison
+ * runs against this frame's captured state. The seam gate's verdict is
+ * taken here too, while that capture still exists.
  *
- * This used to be where the cache was learned, and the note that said so is
- * worth keeping in one line: learning per-frame and composing per-presentation
- * are different jobs, and conflating them made the seam gate measure the stride
- * instead of the reconstruction. */
+ * Learning per-frame and composing per-presentation are different jobs,
+ * and conflating them made the old seam gate measure the stride instead
+ * of the reconstruction. */
 static void crys_frame_end(void *ctx)
 {
     (void)ctx;
@@ -1298,13 +1301,15 @@ __attribute__((destructor)) static void crys_report(void)
  * THE CENTRE IS THE MACHINE'S OWN PICTURE, copied verbatim, so the middle of a
  * wide frame is pixel-for-pixel the unmodded game. The guest is never touched.
  *
- * WHY IT IS BUILT ON THE CROP. The 8 left columns, 4 top rows and 14 bottom
- * rows are leftover tiling and the PPU's left-column fill; on a wider frame they
- * would sit at the outer edge, which is the exact artefact the crop exists to
- * remove. So this feature applies the crop ITSELF, and the two features share an
- * exclusive group: a companion left as its own feature is enabled on its own and
- * does nothing, which looks exactly like a feature that does not exist. The
- * sibling project paid for that twice.
+ * WHY IT IS BUILT ON THE CROP. The 4 top rows and 14 bottom rows are
+ * leftover tiling; on a wider frame they would sit at the outer edge, which
+ * is the exact artefact the crop exists to remove. (The 8 left columns are
+ * different in wide mode: they carry decode-painted world, so the hole is
+ * never taken -- see crys_present.) So this feature applies the crop
+ * ITSELF, and the two features share an exclusive group: a companion left
+ * as its own feature is enabled on its own and does nothing, which looks
+ * exactly like a feature that does not exist. The sibling project paid
+ * for that twice.
  *
  * THE WIDTHS ARE THE CROPPED ONES. 394 / 518 / 790, computed from 222 rows. The
  * engine's own modes (426 / 560 / 854) are the 240-row figures and would
@@ -1341,16 +1346,12 @@ static const struct { const char *name; int presented; } CRYS_WS_ASPECTS[] = {
  * picture in the middle -- byte for byte, which is the whole claim -- and the
  * neighbours in the margins.
  *
- * A NEIGHBOUR'S OWN EIGHT LEFT FILL COLUMNS ARE NOT SHOWN, for the same reason
- * the current screen's are not: they are the PPU's left-column fill and the
- * crop exists to remove them. The west neighbour therefore contributes its
- * EAST edge to the left margin and the east neighbour its WEST edge to the
- * right margin, so each one butts against the seam the way it would if you
- * walked there.
- *
- * UP AND DOWN NEIGHBOURS HAVE NOWHERE TO GO. The canvas is 240 rows and the
- * native picture fills all of it, so a wider frame has no vertical room. Those
- * edges are still learned; they are just not shown. */
+ * The margins are the decoded location at the displayed scroll (see
+ * crys_ws.c): native cols 0..7 are decode-painted too (the PPU left-fill
+ * fetch flickers mid-stream), and art cols are repainted only where the
+ * gate found the streamer late. Outside the location rectangle is solid
+ * black; the canvas has no vertical room, so the world above/below is
+ * clipped, never wrapped. */
 static int crys_ws_paint(uint32_t *out, int width, int height, int native_x0,
                          const uint32_t *native, void *user)
 {
@@ -1437,9 +1438,22 @@ static int crys_ws_paint(uint32_t *out, int width, int height, int native_x0,
             }
             for (int rel = 1; rel < 32; rel++) {
                 int decode_col = crys_ws_col_dirty(rel) ||
-                    (s_ws_redraw_edges && (rel <= 2 || rel >= 30));
+                    (s_ws_redraw_edges && (rel <= 2 || rel >= 30)) ||
+                    crys_ws_decode_row(y);
                 if (!decode_col) {
-                    memcpy(dst + rel * 8, src + rel * 8, 8 * sizeof(uint32_t));
+                    /* Native copy, except pixels the sprite paint
+                     * wrote (ownership: a part the machine culled in
+                     * a clean centre column must show continuously,
+                     * not flash with the dirty-column cadence --
+                     * measured live32 eyeball parts). keep_native
+                     * still wins (machine sprite / UI / bank content
+                     * over a painted pixel). */
+                    for (int px = 0; px < 8; px++) {
+                        int off = rel * 8 + px;
+                        if (crys_ws_keep_native(off, y) ||
+                            !crys_ws_spr_painted(off, y))
+                            dst[off] = src[off];
+                    }
                 } else {
                     /* Decode-painted column: still keep the machine's
                      * pixel where a sprite covers it or the world pixel
@@ -1508,6 +1522,7 @@ static void crys_ws_enable(void)
         cyc_video_set_mode(NES_VIDEO_STOCK);
         cyc_video_request_width(256);
         s_ws_on = 0;
+        crys_ws_sprites_set_enabled(0);
         return;
     }
 
@@ -1559,6 +1574,7 @@ static void crys_ws_enable(void)
      * frames of the boot and failed on the town -- which is where the map is. */
     cyc_render_capture_frame_state(true);
     cyc_render_set_compositor(crys_ws_paint, NULL);
+    crys_ws_sprites_set_enabled(1);
     s_ws_on = 1;
 }
 
@@ -1567,6 +1583,7 @@ static void crys_ws_enable(void)
 static void crys_ws_disable(void)
 {
     s_ws_on = 0;
+    crys_ws_sprites_set_enabled(0);
     cyc_render_capture_background(false);
     cyc_render_capture_frame_state(false);
     cyc_render_set_compositor(NULL, NULL);
@@ -1612,10 +1629,9 @@ static bool crys_crop_parse(const char *value)
     return true;
 }
 
-/* The host's own flags. `--widescreen` used to be here and is gone with the
- * feature: there is no off-screen world on this cartridge to widen into, and a
- * wide canvas whose margins are backdrop is the pillarbox the engine already
- * draws without being asked. See docs/research.md section 4.7. */
+/* The host's own flags. Widescreen is a mod package
+ * (crystalis.widescreen, activated in crys_ws_enable below), not a host
+ * flag; there is deliberately no --widescreen switch here. */
 static const CycHostOption CRYS_OPTIONS[] = {
     { "--record-input", true, "record the played session to FILE as a replayable --input vector" },
     { "--crop", true, "overscan crop as L:T:R:B pixels, \"game\" for this cartridge's, or \"off\"" },
@@ -1703,5 +1719,6 @@ static void register_crys_mods(void)
     nes_mod_register_activation_plugin(CRYS_PKG, crys_crop_enable);
     nes_mod_register_reset_callback(crys_ws_disable);
     nes_mod_register_activation_plugin(CRYS_WS_PKG, crys_ws_enable);
+    crys_ws_register_sprite_hooks();
 
 }

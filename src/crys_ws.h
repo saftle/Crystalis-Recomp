@@ -5,7 +5,7 @@
  * (a grid of 256x240 screens), and a wide canvas is the same picture with
  * more of that location beside the character. The location is decoded
  * host-side from ROM at absolute camera coordinates (docs/research.md
- * section 23); outside the location rectangle is backdrop.
+ * section 23); outside the location rectangle is solid black.
  */
 #ifndef CRYS_WS_H
 #define CRYS_WS_H
@@ -13,9 +13,9 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-/* Learn the world from the game's own picture: the map is wider than the screen
- * and the game writes the map's columns into the nametable as the camera
- * moves, so what it draws IS the world. */
+/* Snapshot the frame's location, displayed scroll (the $07D8 latch) and
+ * flags; rebuild the decoded-location cache when they change, age the
+ * margin-sprite records, and run the gate comparison. */
 void crys_ws_learn(void);
 void crys_ws_world_reset(void);
 
@@ -23,8 +23,8 @@ void crys_ws_world_reset(void);
  *
  * The native columns are the machine's own picture, which the CALLER copies
  * over the canvas afterwards, so this does not touch them: it fills only the
- * columns outside them, from the decoded location, and leaves backdrop
- * outside the location rectangle.
+ * columns outside them, from the decoded location, and leaves solid
+ * black outside the location rectangle.
  *
  * The return value is NOT a pixel count and NOT the engine's "I painted it"
  * flag -- the caller owns that. It is always 0. The disagreement count between
@@ -90,10 +90,25 @@ int crys_ws_edge_dirty(int side);
  * (the lag runs several columns deep on diagonal movement). The paint
  * copy range consults these so lagging columns stay decode-painted. */
 int crys_ws_col_dirty(int rel);
+
+/* Top entering tile row is decode-painted like the side bands
+ * (redraw-edges on); sprite-painted pixels survive the host's
+ * native copy (a culled part in a clean centre column must not
+ * flash with the dirty-column cadence). */
+int crys_ws_decode_row(int y);
+int crys_ws_spr_painted(int off, int y);
 /* 1 if the native pixel at picture column off (0..255), row y must be
  * kept over the decode: an opaque sprite covers it, or it falls
  * outside the location rectangle (where the machine shows its own
  * cyclic nametable and there is no decode to paint). */
 int crys_ws_keep_native(int off, int y);
+
+/* Margin sprites: read-only capture at DrawMetasprite's per-part loop
+ * tops (game.toml hook sites $8331 normal / $8380 mirrored), painted
+ * into the margins from the previous frame's captures. Registration
+ * happens once at mod init; the hooks engage only while the feature
+ * is enabled. */
+void crys_ws_register_sprite_hooks(void);
+void crys_ws_sprites_set_enabled(int on);
 
 #endif /* CRYS_WS_H */

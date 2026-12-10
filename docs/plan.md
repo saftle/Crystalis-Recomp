@@ -10,7 +10,10 @@
 > route. Widescreen **is** possible on this cartridge and **ships**: the map is
 > wider than the nametable and the game streams it through as the camera walks,
 > so the margins show the map the game has drawn — as the machine's own pixels,
-> at a counted map position (research §19, §20).
+> at a counted map position (research §19, §20). **Mechanism superseded by
+> research §23**: the shipped feature decodes the whole location from ROM at
+> the absolute camera (`$3C–$3F` + latch) instead of copying counted pixels;
+> §19/§20 remain the measurements that settled the question.
 
 ## Where Things Stand
 
@@ -20,13 +23,14 @@
   is active**.
 - **Timing**: ~29780 cycles/frame against an NTSC model value of 29780.5.
 - **Board**: mapper 4 (MMC3), 256 KB PRG / 128 KB CHR, horizontal mirroring,
-  8 KB battery-backed work RAM. All header-derived; `game.toml` carries a title
-  and nothing else (research §1).
+  8 KB battery-backed work RAM. All header-derived; `game.toml` carries a title,
+  the seed-file wiring and the margin-sprite hook sites (research §1).
 - **Mods**: **two ship** — the overscan crop and the widescreen feature, both
   off by default and mutually exclusive. The widescreen feature presents
   16:9 / 21:9 / 32:9 with the map in the side margins; the margins carry the
   machine's own pixels, copied out of the frame as the camera passes over them,
-  and the map's position is counted rather than read (item 6, research §19, §20).
+  and the map's position is counted rather than read (item 6, research §19, §20;
+  mechanism superseded by the §23 ROM decode — see the header note above).
   `tools/play_record.sh` captures a played session as a
   replayable vector **and pins the machine with a save state**, so a replay can be
   *checked* rather than hoped to match; `CRYS_TRACE=1/2/3` reports the game's

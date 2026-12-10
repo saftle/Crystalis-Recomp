@@ -176,7 +176,7 @@ are fine; bulk game bytes are not.
 
 | Path | |
 |---|---|
-| [`src/game.toml`](src/game.toml) | Recompiler config. Currently a window title, and a comment recording why every other key is absent |
+| [`src/game.toml`](src/game.toml) | Recompiler config. A window title, the seed-file wiring, the margin-sprite hook sites, and a comment recording why every other key is absent |
 | `CMakeLists.txt` | The game project. Wraps the engine's own project file and adds what that file cannot express, which is why the submodule needs no edits |
 | `external/nesrecomp/` | Pinned engine submodule — tracks pristine `origin/master`, with one strictly additive patch applied on top |
 | `external/recomp-ui/` | Pinned launcher and in-game menu |
@@ -185,7 +185,7 @@ are fine; bulk game bytes are not.
 | `docs/` | [`research.md`](docs/research.md) (the measurements), [`plan.md`](docs/plan.md) (what is open) |
 | [`src/crys_host_extras.c`](src/crys_host_extras.c) | Game-specific host code — the overscan crop, the playthrough recorder, the `CRYS_TRACE` scroll diagnostic (summary / per frame / per scanline), and the widescreen feature's activation |
 | [`src/crys_ws.c`](src/crys_ws.c) | The widescreen feature itself — the per-location ROM decode, the absolute camera snapshot, the seam gate |
-| [`src/crys_recon.c`](src/crys_recon.c) | The playfield rebuilt from the frame's own state — the reconstruction the map ahead would be drawn with |
+| [`src/crys_recon.c`](src/crys_recon.c) | The playfield rebuilt from the frame's own state — the reconstruction retained as a diagnostic (the shipped margins decode the location from ROM instead) |
 | [`mods/packages/`](mods/packages/) | Two packages, both off by default: `crystalis.overscan-crop` (the game's own 248×222 rectangle, measured) and `crystalis.widescreen` (16:9 / 21:9 / 32:9, with the map in the margins) |
 | [`tools/play_record.sh`](tools/play_record.sh) | Plays the game in a window and records the session as a replayable vector **plus a save state**, so the capture pins the machine and a replay can be checked. Mod selection is generated per run (`CRYS_MODS=` stock 4:3, `CRYS_MODS=widescreen` wide canvas) instead of inherited from the last session |
 | [`tools/state/`](tools/state/) | Takes that save state out of a running window, and compares a replay against it |
@@ -202,9 +202,10 @@ are fine; bulk game bytes are not.
 Crystalis Recomp/
 ├── roms/                          # your ROM goes here (gitignored)
 ├── src/
-│   ├── game.toml                  # recompiler config (title only, for now)
+│   ├── game.toml                  # recompiler config: title, seeds, sprite hook sites
 │   ├── crys_host_extras.c         # crop, recorder, scroll diagnostic, widescreen hookup
-│   └── crys_ws.c                  # the widescreen feature: the ROM decode and the gate
+│   ├── crys_ws.c                  # the widescreen feature: the ROM decode and the gate
+│   └── crys_recon.c               # frame-capture playfield rebuild (diagnostic)
 ├── external/
 │   ├── nesrecomp/                 # engine (pinned submodule, one patch on top)
 │   ├── recomp-ui/                 # launcher + in-game menu (pinned submodule)
@@ -352,6 +353,17 @@ means the next person will otherwise pay it again.*
 - **RetroPortingToolKit docs** — <https://github.com/RetroPortingToolKit/RetroPortingToolkit.com/tree/main/data/docs>.
   House invariants, verification rituals and failure modes; reproduced in `AGENTS.md`.
 - **NESdev Wiki** — <https://www.nesdev.org/wiki/>. Hardware behaviour.
+- **Public Crystalis disassemblies** — linked, never vendored, and no bytes from
+  either are reproduced here:
+  [`crystalis-randomizer/crystalis-disasm`](https://github.com/crystalis-randomizer/crystalis-disasm)
+  (hand-annotated; layout/geometry authority) and
+  [`crystalisdisassembly/crystalisdisassembly`](https://github.com/crystalisdisassembly/crystalisdisassembly)
+  (CDL-generated, real operand bytes in the fixed bank; instruction-semantics
+  authority). The widescreen feature's location format, true camera and
+  decode design ([`docs/research.md` §23](docs/research.md)) were read from
+  these two; the margin-sprite emission map (`DrawMetasprite` at CPU `$8268`,
+  bank `$0E`) likewise. Facts and addresses only — every measurement in
+  `docs/research.md` was re-derived against this project's own ROM and build.
 
 ## Legal and project notices
 

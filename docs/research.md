@@ -38,7 +38,11 @@ handle cited from `AGENTS.md`, `README.md` and `plan.md`.
    about the map** — §4.8 mistakes 2 and 3, §4.10's `$C67D`, and §18's own
    "the game does not stream the map", which was measured on a run whose camera
    stood still.
-4. **A wide canvas IS possible, and §3 above is wrong about that** (§19, §20).
+4. **A wide canvas IS possible, and §3 above is wrong about that** (§19, §20;
+   **superseded in mechanism by §23** — the shipped feature decodes the whole
+   location from ROM at the absolute camera instead of copying the machine's
+   pixels at a counted position; the §19/§20 measurements below remain true
+   about the game, but the strip/count model they built is gone).
    The map is **wider than the screen** and the game **streams** it through the
    nametable as the camera walks (§19.2). The picture in front of the camera is
    a window onto a **stationary map**, so a wider frame can show more of that map
@@ -4461,7 +4465,7 @@ places, and explains the two open symptoms (the placement gate reading 10 of
   ordinary 1×1 locations. Shops/dungeons/towns are all the same shape.
 - **CHR and palette are per LOCATION, not per screen or row.** Graphics bytes
   select the tileset (`$67`), three palette indices and the two CHR banks
-  (`$7F0/$7F1`); `SelectCHRRomBanks` (CHR loop at `$F893`) applies them per frame. The upper
+  (`$7F0/$7F1`); `SelectCHRRomBanks` (entry at `$F883`) applies them per frame. The upper
   CHR bank is cycled by the animation table (`$62FE` style) — the water/torch
   animation — not by position.
 
@@ -4673,8 +4677,10 @@ absolute at `$3C–$3F` plus `($3A,$3B)`, and the format decodes exactly.
   flag-substitution and pattern/attribute grid construction host-side.
   Declined: extended-flag (shop) locations, Dyna `$5F`.
 - Gate: decoded tiles+attributes vs the frame's captured NT over the
-  24-row playfield window at the displayed scroll; declines below 40
-  frames of location age or above 10% mismatched cells.
+  24-row playfield window at the displayed scroll; declines above 15%
+  mismatched cells (young locations paint through the entry sweep —
+  see the fifth fix below, which superseded the age term and the
+  original 10% threshold).
 - Compositor: margins are decoded pixels at `shown + offset`, plain
   `shownY + y` (the within-screen modulo and west +8 correction below were
   both removed by later fixes in this section), clipped to the location
@@ -4690,7 +4696,6 @@ walk replay, 4,200 frames):
 | native coverage / cycles | 100.0% / 29,780·frame⁻¹ both runs |
 | gate, settled Leaf frames | **846/846 ok**; typical 8/768 bad, worst 60/768 (7.8%) |
 | presented centre vs stock crop | **55,056/55,056 px exact** at f2600/2800/3000/3200 (town_right) and f2400–3600 incl. UP/DOWN holds (town walk) |
-| margin|fill seam vs stock fill|art boundary | at interior levels (e.g. wide margin seam 6.7–47.6 vs stock boundary 35.7–89.3) |
 | 1×1 / pre-Leaf presented frames | margins pure backdrop (0.0% art) |
 | vertical holds | margins full both sides during UP/DOWN (f2900: west 82%, east 64%) |
 
@@ -4769,8 +4774,8 @@ f2692 leaving Leaf; speckled corners f2802 re-entering). Two-part fix:
 the new layout — until `ChangeLocation` loads them, the previous
 location's cache keeps painting (the centre is still that location,
 fading); **(b)** margin pattern planes are rendered inside an isolated
-scope after calling the game's own `SelectCHRRomBanks` (the CHR loop at
-`$F893`; `$F883` is a PRG-bank restore), so the
+scope after calling the game's own `SelectCHRRomBanks` (entry at
+`$F883`), so the
 patterns always come through the current location's banks ($7F0/$7F1 are
 loaded by `ChangeLocation` before the sweep), while the palette stays on
 the frame capture so margins fade with the centre. Verified on the
@@ -4788,7 +4793,7 @@ frame log byte-identical with the scoped compositor active.
 > (1K bank 1 via reg1, `$7F1=0`) and the frame capture agree (FF/00).
 > The live mapping at present time holds the status-band leftover banks
 > (the HUD handler switches CHR mid-frame; the next NMI restores), and
-> `$F893`'s writes inside a scope do not change the `chr_off` table
+> `$F883`'s writes inside a scope do not change the `chr_off` table
 > `cyc_render_chr` reads. Margins rendered through that path used
 > wrong-bank patterns for some tiles (a door tile reading as wall at
 > the margin/stripe boundary — the reported half-door). **Margins now
@@ -4796,7 +4801,9 @@ frame log byte-identical with the scoped compositor active.
 > after the game's own NMI bank application — correct in steady state
 > and, with the dims-gated flip, through transitions). Temporal margin
 > residuals in per-frame present runs are zero in both hosts after the
-> change. `$F883` in the paragraph above should read `$F893`.
+> change. (Entry-point note, verified against the annotated
+> disassembly: `SelectCHRRomBanks` is entered at `$F883`; `$F893` is a
+> mid-routine store. Earlier drafts of this section said `$F893`.)
 
 **A SEVENTH FIX, FROM THE SAME CAPTURE SERIES: the left-fill stripe.**
 Native columns 0–7 are the PPU's left-fill fetch; during horizontal
@@ -4965,6 +4972,337 @@ entry 0 is per-location (green in town, brown elsewhere), so backdrop
 colour there read as a coloured frame edge. Verified: predictor agrees
 everywhere except the ty37 sprite row, anchor pixel is solid black,
 windowed replay shows the world beside the status bar.
+
+**Margin sprites (later addition).** Actors are drawn into the margins from
+read-only captures at `DrawMetasprite`'s per-part loop tops (`$8331`
+normal, `$8380` mirrored; bank `$0E` at `$8000` — the sibling project's
+hook-before-the-cull design, transplanted). The game computes each part's
+16-bit screen X (`$12` + signed dx; callers pre-cull whole objects, the
+per-part ROR/EOR test at `$8337` handles edge parts) and throws away
+whatever falls outside [0,255]. The hooks (content-keyed sites in
+`game.toml`, callbacks return 0) capture part quad + object screen pos +
+working scroll per part, freeze the world anchor at emission, and the
+compositor paints a snapshot of keyed persistent records taken at the
+previous learn plus any part first captured this learn (emission
+during frame F builds the OAM drawn in F+1, and objects emit on their
+own cadence, so per-frame lists flicker them in and out of the margins
+— measured live12 (earlier capture): an NPC present one frame, gone
+the next; corrected in the live12 re-run below — a previous-only paint
+made a newly emitting NPC (the green girl, first captured at F401 as
+the camera panned left into her) appear one frame late, and sprite
+pixels landed in the machine-visible native columns; records keyed by (object,
+sub-draw, part offset) — object
+pinned by an entry hook at `$8268` — persist across emission gaps
+(age-pruned after 8 frames), and records sharing (object, part offset)
+from different sub-draws are deduped at paint by capture stamp (the sub
+counter flips when the second-metasprite path runs on some frames only;
+painting both doubled actors at two anchors' distance — measured live13:
+slight double, then black gaps, then gone). Anchor math is exact per
+branch (normal: `$12 + dx`; mirrored: `$12 - 1 - dx - 8` — measured
+against live OAM over 5,126 matched parts, zero error on both branches,
+after an earlier shared-bias version read a constant −1 on all 487
+delta votes). Parts the machine painted are overwritten by the native
+copy afterwards, so no ownership test is needed; behind-background parts
+clip against the decoded background. Verified: town NPC in the west
+margin and straddling the seam as one continuous figure, present on
+every frame of the crossing, anchor error zero on all matched parts
+(headless + windowed), frame log byte-identical (hooks are read-only),
+centre unchanged. Object-specific emitters outside `DrawMetasprite`
+(projectiles, HUD pieces in other banks) are not captured.
+
+> **CORRECTION (live12 re-run, same capture series): paint timing and
+> the viewport clip.** Two defects in the paragraph above, both
+> reproduced headless from the capture's own load-state + vector
+> (wslog identical frame-for-frame) and fixed: (1) **spawn latency** —
+> a previous-snapshot-only paint shows a newly emitting object one
+> frame late (the green girl in the far upper-left margin, first
+> captured at F401 as the camera panned left into her: absent from
+> the F401 picture, present at F402). Existing parts keep their
+> previous-frame values (pose consistency with the machine's copy);
+> parts with no previous (object, offset) record paint immediately.
+> (2) **Inside the machine-visible columns** — sprite pixels landed
+> in native cols 8–255, where the machine owns the picture. Margin
+> sprites now paint in the margins and the revealed stripe
+> (cols 0–7, the PPUMASK-clipped band stock shows as backdrop),
+> never in cols 8–255, at every aspect; visibility is a function of
+> canvas width alone (16:9/21:9/32:9 verified). **First cut of this
+> fix clipped cols 0–255 and was wrong**: cols 0–7 became a dead
+> zone (machine clips them, margin skipped them) that a straddling
+> character vanished into for the crossing — measured on the live15
+> re-run: appearing, half black (dark decode tiles showing where
+> her stripe half belonged), less visible, then whole at cols ≥8.
+> Stripe completion (the sibling model's band rule) closes it:
+> continuous from margin through stripe to the machine's own cols.
+> Measured after the fix over the full live12 and live15 replays:
+> sprite-off A/B differs by **0 pixels in cols 8–255** on every
+> frame (thousands of sprite pixels in margin+stripe); frame log
+> mod-on vs mod-off byte-identical; windowed replay shows her
+> continuous from the emission frame.
+>
+> **CORRECTION 2 (live16, same series): never-emitted objects are
+> synthesised from their records.** The woman in red at world
+> x~240 is inside the wide canvas from entry (shown_x 257) but the
+> game does not emit her — zero captures, zero OAM entries — until
+> the pan brings her into activation range ~157 frames later, so
+> emission capture alone cannot show her at entry no matter the
+> paint timing. The compositor now also synthesises parts for
+> objects with no captured record this location: metasprite quads
+> decoded from ROM by replicating `DrawMetasprite`'s selection
+> arithmetic (table by id bit 7 after the `$360` direction add,
+> version from `$4E0` step, pattern adjust `$320` + bit5 `$40`,
+> mirrored flip set, second metasprite via `$580`), placed from
+> the live record world position (`$70/$90`, `$B0/$D0`) every
+> learn — the sibling model's record-driven placement. Verified
+> quad-for-quad against her first emission (table 1, version 0,
+> all six parts), continuous in the margin from entry through
+> the captured handoff, 0 sprite pixels in cols 8–255 on both
+> live12 and live16 vectors, frame log byte-identical (the decode
+> runs in an isolated scope).
+>
+> **CORRECTION 3 (live18): the caller's Y borrow.** Placement from
+> the world record alone put synthesised objects 16px low whenever
+> `recYlo < shownylo`, jumping at the captured handoff (measured
+> live18: the red woman's feet at y124 → y108 between the synth and
+> captured frames). Measured over 1,390 emissions: the caller's
+> screen-Y derivation drops an extra 16 exactly in the low-byte
+> borrow cases (711/711), never otherwise, and X has no such
+> quirk. Synthesis replicates it (`wy = recY + dy - 16` on borrow);
+> her hair-top/bottom are constant across the handoff after the
+> fix (y89/108, frames 2570–2585). The borrow must be evaluated
+> against the **working** scroll bytes ($04/$05 at learn — what
+> the next emission's caller will subtract), not the latch: with
+> the latch the toggle lands frames early/late while the camera
+> moves in Y, and synthesised objects jump 16px at each crossing
+> (measured live19: wolf up at 3311, down at 3405). With the
+> working bytes the synth toggle coincides with the game's own.
+> The dialog discriminator itself went through two forms: changed
+> cells only (/dialog eaten from its second frame on, when its
+> cells stopped changing), then mismatch-age (flapped: UI cells
+> reset their age and became repaintable again in cycles). Final
+> form is stateless: a mismatch is streamer-late only if its NT
+> tile equals the decode tile one screen-width behind/ahead (the
+> previous occupant of the slot); dialog tiles match nowhere and
+> decline the frame outright. Dialog boxes verified intact on
+> the live23 vector replay (full width, all lines, from the
+> opening frame through 60+ frames); every-10th-frame seam scan
+> of that replay clean (median seam-discontinuity ratio 1.21).
+>
+> **CORRECTION 5 (live23 dialog, measured against mod-off): the
+> dialog is bank-switched content.** The box sits in the same NT
+> tiles (gate bad stays ~14/768 — tile indices match the decode);
+> the game switches CHR banks for its band, so band repaint with
+> location-bank patterns eats the box edges while the tile gate
+> sees nothing. Paint-time exemption: a pixel whose NT tile
+> matches the decode but whose rendered colour differs from the
+> frame's own background capture is bank-switched content and is
+> never repainted (keep_native likewise). Dialog centre diff vs
+> stock: 2,155px → 0. The changed-cell/stale classification alone
+> was insufficient because the dialog never changes NT tiles at
+> all after opening.
+>
+> **CORRECTION 6 (live26 seam regression): pattern-value test.**
+> The pixel-diff exemption also exempted attribute-lag pixels
+> (tile matches, palette quadrant stale): v equal, colour differs
+> — exactly the cells edge-band repaint exists to fix, and the
+> miscoloured seam returned at the west edge (live26 frame 3178).
+> Refined: exempt only when the pattern *values* differ across
+> the tile row (bank-switched pattern), or when the divergence
+> persists past attribute lag's flush window (per-slot age > 12;
+> dialog solid-fill rows whose patterns coincide still exempt
+> after ~12 frames). Dialog centre diff vs stock after refinement:
+> 109px, all in the top leftover band (y0–9, pre-existing);
+> attr-lag repaint verified active in band columns. Paint dedupe
+> also keyed by sub-draw (live31: a slime's right part eaten frame
+> by frame -- second-metasprite parts share part offsets at a
+> different anchor, and newest-stamp dedupe across subs dropped
+> the first metasprite's part). UI marks
+> persist while the cell keeps mismatching (dialog cells are
+> marked from their opening frame and stay marked; a mark clears
+> on match or when the cell becomes stale-classified), and the
+> paint skip applies only in native cols >= 8 -- an earlier
+> staging/flag write on an exiting tile otherwise black-barred
+> the west margin (live29 frame 2816, tile (32,16)). Final form:
+> per-tile-row verdict (pattern values mismatch across the row,
+> or >=1 value mismatch with >=6 colour diffs for solid fills)
+> plus per-slot persistence age > 12 for coincident-pattern rows;
+> a page-flip test was tried and removed (it fired on natural
+> wrap-seam lines, not dialog). Dialog centre diff vs stock on
+> the live23 vector: 109px (top leftover band only) by +29
+> frames, ~220px in the first 1–2 opening frames.
+>
+> **CORRECTION 7 (live27 margin flicker): gate on UI cells only.**
+> The 15% total-mismatch threshold flashed the margins off
+> during diagonal pans (streamer lag spikes to 15.4% measured).
+> The settled gate now counts only UI-classified cells (changed
+> or non-stale mismatches): streamer-late cells are already
+> classified and excluded, dialog/UI still declines at >32, and
+> a wrong decode still mismatches as UI everywhere. Replay of
+> the live27 vector: zero black-margin frames in 1,402.
+>
+> **CORRECTION 8 (live32: top entering row + sprite-paint survival).**
+> Three transient artefacts, each reproduced headless mod-on vs
+> mod-off on the capture's own vector. (a) **Top bar**: after a
+> 240px screen-boundary crossing the top tile row renders from
+> status-band CHR banks for ~3 frames (white/blue bar at canvas
+> y0-3, live32 3077-3079; in stock replay too, 806 white px at the
+> worst frame) while the gate sees bad=4/768 because the NT tiles
+> match -- the bank-switch exemption preserved the contamination.
+> The top gate row now repaints like the side bands (redraw_edges)
+> with the bank exemption bypassed there; steady state is unchanged
+> (decode==native). The first art column is NOT exempted
+> (dialog box left border sits at off 12-15; exempting rel1 repainted
+> decode over it, dialog diff 109 -> 662px on the live23 replay --
+> tried and reverted). (b) **Sprite paint in clean centre columns
+> was erased by the host's native copy** (the copy overwrote every
+> non-dirty tile column unconditionally), so a culled part in
+> rel3-29 flashed with the dirty-column cadence (live32: eyeball
+> parts visible only on frames 2901/2905/2909). The compositor now
+> records painted pixels (s_spr_painted) and the host copy preserves
+> them unless keep_native wins (machine sprite / UI / bank content)
+> -- parts show continuously (eyeball template hits 63 consecutive
+> replay frames, was 0). Dialog intact (159px centre diff, 108 of
+> it the known top-band residual); frame logs byte-identical.
+>
+> **CORRECTION 9 (live33: supersession, synth centre, latch scoring).**
+> (a) **Stale animation parts**: records persisted across re-emissions,
+> so a previous animation's not-re-emitted part painted alongside the
+> new one (player sub0 sword/arm through animation B, frames
+> 2622-2627, until age-out). At learn, an object that captured
+> anything this frame (age==1) drops its older records -- concurrent
+> sub-draws captured the same frame survive together, cadence gaps
+> (nothing captured) keep everything. Arm-region centre diff on the
+> live33 replay: baseline noise only (was the floating hand). (b)
+> **Synthesised parts paint only outside native cols 8-255** (margins
+> + stripe): inside the viewport the machine is authoritative, and
+> never-emitted records there include inactive spawn slots -- six
+> static eyeball records (ids 235/236) around town (198,77) etc.,
+> dead centre of the native picture at shown (129,31), never emitted
+> in 2,302 replay frames, previously painted over the roof once
+> sprite paint survived the host copy. Centre eyeball template
+> match now 0; margin synthesis (red woman, wolves) unchanged. (c)
+> **Latch pick scored by pixel agreement**: the value rules cannot
+> separate a torn latch within 4px of prev from a torn stored-prev
+> (live21's 1px margin vs live33 f2900/f3058 every sprite doubled
+> for one frame plus the stripe shear -- both live-only, absent
+> headless). Candidates (rule pick, prev working, raw latch) are
+> scored decode-vs-background over the playfield window; a clear
+> winner (>total/7) overrides the rule pick, ties keep it. Dialog
+> centre diff back to the 109px baseline; frame logs identical.
+>
+> **CORRECTION 10 (live34: synth candidacy by $340; dialog solid-fill).**
+> (a) The blanket synth-centre restriction of CORRECTION 9 cut a
+> legit never-emitted NPC in half at off256 as she crossed into the
+> native picture (live34: skin-cluster bbox pinned at the boundary,
+> occluded westward -- not the status bar). Record dumps over two
+> full replays give a clean active/inactive discriminator: synth
+> candidacy now requires $340+obj != 0. Inactive slots (the static
+> eyeball spawns 19-25, uninitialised garbage) read $340==00 on
+> every one of 1,802 learns (with $4E0==FF and all other record
+> bytes zero); every active or moving object (0,1,3,13,14,15,16,
+> 17,18) reads 02/06 on every learn. The centre restriction is
+> removed: the girl crosses off256 continuously (skin count
+> constant in replay), eyeball template hits are 0 in centre AND
+> margins (previously filled the west margin on a pan, live34
+> 3790). (b) Dialog left-edge dashes (live34 3065): band repaint at
+> rel1 painted decode over solid dialog blue on rows where the
+> pattern verdict and age test had not yet engaged. bank_ui now
+> also exempts a solid-fill row (background one flat colour where
+> the decode row is not; attribute lag keeps the backdrop colour
+> in-row so never qualifies). Rel1 dialog diff 0 across the
+> replay's dialog window; frame logs identical.
+>
+> **CORRECTION 11 (live35: latch scoring axes; synth gate relaxed).**
+> (a) The doubling+seam-bar one-frame artefacts recur live-only
+> (live33 f2900, live35 f2927: identical signature, +68 magenta px,
+> ghost offset (+2,-3) canvas px; absent headless). The SDL loop is
+> sequential (run, frame_end, show), so it is the latch pick: the
+> CORRECTION 9 scoring used whole-pair candidates {rule, prev,
+> latch} -- the true alignment can be (prev_x, latch_y), which no
+> pair represents -- and step-8 sampling aliases on 8px-periodic
+> textures. Scoring now covers all four axis combinations at step
+> 3, only when candidates differ, and logs scores under
+> CRYS_WS_SYN_TRACE (LATCHSCORE) for the next live occurrence.
+> (b) An overworld slime popped into the east margin only at
+> activation (live35 f3871, mid-margin; margin and gate healthy
+> before). The CORRECTION 10 $340==0 gate is relaxed to the
+> full-empty record ($340==0 AND $4E0==FF AND $3A0/$460/$480/$4A0
+> all zero -- the measured inactive-slot signature): a populated
+> pre-activation record now synth-shows in the margin, true
+> inactive slots stay excluded (eyeball template hits still 0
+> centre and margins in replay). CAND trace lines (pre-gate,
+> under CRYS_WS_SYN_TRACE) record every uncaptured candidate's
+> record bytes for the next diagnosis. Frame logs identical.
+>
+> **CORRECTION 12 (live36: sprite Y bias; per-object spawn latency).**
+> (a) Painted sprites sat 1px above machine-drawn ones: anchors are
+> OAM Y coordinates (caller stores desired_y-1; PPU draws at
+> OAM_Y+1), and both capture and synth inherit the -1 -- invisible
+> while mask-covered in native cols, but a 1px step at the seam on
+> margin->native handoff (live36 replay: girl skin ytop 86 in
+> margin vs 87 machine, stepping exactly at off8). Paint Y is now
+> anchor+1; replay ytop constant 87 across the seam. The earlier
+> anchor-vs-anchor offline checks could not see this (both sides
+> biased equally). (b) Ghost hair/doubled part for exactly the
+> animation-switch frame (live33 f2900, live35 f2927, live36 f3000:
+> identical +68px, offset (+2,-3)): the per-part spawn-latency path
+> painted a new-animation part (new key) at the new emission's
+> anchor while the machine still showed the previous emission.
+> Spawn latency is now per OBJECT (new parts paint immediately
+> only if the object has no previous-snapshot parts at all);
+> animation-change parts wait one frame and paint machine-aligned
+> via the snapshot. Latch scoring at those frames had already
+> picked correctly (5070/5120 at f601) -- not a latch fault.
+> (c) Behind-BG dapple shadows (live36 2833-2840): a green NPC
+> walking behind a roof at the west seam, head front / body behind
+> per-part priorities -- machine-faithful in native cols; margin
+> replication uses decode bg_v. Single-tile/column one-frame BG
+> flips (3510 roof tile, 4424 grass tile, 4598 seam line) do not
+> reproduce headless and score correctly in LATCHSCORE; they
+> remain live-only transients under diagnosis (SPR_DUMP next run).
+> Frame logs identical; dialog 124px (109 baseline + Y-shift
+> surface).
+>
+> **CORRECTION 13 (live37: fringe suppression + paint provenance).**
+> One-frame all-sprite doubling recurred (live37 f3357/f3494) with
+> latch pick exonerated again (LATCHSCORE 5072/5077 at both frames)
+> and paint list exonerated (snap1-only, counts normal; anchors
+> uniform per stamp in DUMP). Fringe pixels carry sprite palette
+> colours, offset by exactly one emission delta -- a painted copy
+> from the wrong emission time base, mechanism not yet identified
+> (candidates: present composed against a neighbouring learn's
+> state on catch-up frames). Defensive fix: sprite paint in native
+> cols is suppressed within 2px of any machine sprite pixel (mask
+> dilation), which removes any <=2px fringe copy regardless of
+> source; margins/stripe unaffected, culled edge parts (off>=256)
+> unaffected. PAINTLIST now logs snapshot stamp maxima + shown,
+> and PAINT lines cover obj1, so the next occurrence carries full
+> provenance. Girl seam Y verified constant in replay; ghost scan
+> (on-magenta > off+20) empty; frame logs identical.
+> Live38 follow-up: no doubling at all; one residual 1px seam
+> strip on animated sand (f4361) with shown/snaps/stamps all
+> verified correct in trace (PAINTLIST stamp maxima line up;
+> no LATCHSCORE candidates that frame). Attributed to CHR
+> animation-bank phase: the build-time cache holds one phase of
+> the sand-sparkle pattern; when the live phase differs, the
+> bank exemption copies native pixels in the rel1 band while the
+> margin keeps cache phase -- a 1px pattern discontinuity at
+> off8 for the flip frame. Cosmetic and rare; a per-tile
+> frame-pattern refresh would risk the scroll-phase wrong-bank
+> errors the cache exists to avoid, so it is accepted for now.
+>
+> **CORRECTION 4 (live19 wolves): the full Δ.** The borrow was
+> only half of it: Δ = 16·($05 hi byte) + 16·borrow — the caller
+> subtracts scroll as a 256-based 16-bit value (`SBC $04` / `SBC
+> $05`, plus `SBC #$0F` on borrow, at `$8157`–`$8160` in bank
+> `$0E`) while scroll ticks are 240-based, so each screen-row of
+> vertical scroll adds 16px of anchor offset. Town objects
+> (hi=0) showed only the borrow term; overworld wolves (hi=3–4)
+> sit 48–64px from the naive placement, jumping at synth↔captured
+> handoffs in both directions. Verified over 13,291 captured
+> parts: exact for every non-player object (player off by 3 at
+> deep-south scroll, pre-emission frames only). Wolves continuous
+> through both former jump frames after the fix; frame log
+> byte-identical; sprite-off A/B clean in cols 8–255.
 
 Verification (live4 vector + slot, headless present-out vs stock
 screenshots, `--ram-init zeros`): stationary camera, no input — **0

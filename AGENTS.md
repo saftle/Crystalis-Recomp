@@ -20,7 +20,7 @@ NESRecomp recompiles NES 6502 → native C via a two-part system:
 
 - **Recompiler** (`external/nesrecomp/recompiler/`): Per-instruction codegen (`cyc_codegen.c`) — one labeled C block per ROM instruction with every CPU cycle's bus activity spelled out, entered per (PRG bank, CPU address).
 - **Cycle backend** (`external/nesrecomp/runner/cyc/`): Cycle-accurate console model (6502, PPU, APU, DMAs, mappers in `hw_*.c`) + host (`cyc_host.c`: input schedules, screenshots, frame-logs, TCP). Built per game into `build-cycle/nes_game`.
-- **`src/game.toml`**: Recompiler config. Currently carries **one thing** — the display `name`. No discovery tuning, no hook sites, no seeds. The stock ROM needs none, and that is measured, not assumed.
+- **`src/game.toml`**: Recompiler config. Carries the display `name`, the `cycle_seed_file` wiring, and three `[[mod_function_hook]]` sites for the widescreen margin-sprite capture. No discovery tuning — the stock ROM needs none, and that is measured, not assumed.
 - **`src/crys_host_extras.c`**: the host's game-specific code. Holds the **`--record-input` playthrough recorder**, the overscan crop (`present`), the `CRYS_TRACE` scroll diagnostic (level 1 summary, level 2 per frame, level 3 per scanline) and the widescreen feature's activation plugin. Nothing that writes guest state.
 - **`src/crys_ws.c`**: the widescreen feature — the per-location ROM decode, the absolute camera snapshot, and the seam gate. It reads ROM/RAM and never writes guest state.
 - **`src/crys_recon.c`**: the playfield rebuilt from the frame's own nametable, CHR and palette — the reconstruction §20.6.4, which is what the map ahead would be drawn with.
@@ -255,8 +255,8 @@ it, not on its own.
 
 ### `game.toml` is nearly empty, and each absence is deliberate
 
-- **No `cycle_seed_file`** — see above. Required before mods, not before running.
-- **No `[[mod_function_hook]]` sites** — none needed; there are no mods.
+- **`cycle_seed_file` is wired** — see "Native coverage" above. Required before mods (a hook site only exists in recompiled code), not before running.
+- **Three `[[mod_function_hook]]` sites** — the widescreen margin-sprite capture at `$8331`/`$8380` (DrawMetasprite loop tops) and `$8268` (entry). Read-only; frame log byte-identical with them firing.
 - **Never add a hook's content key as `bytes`** unless you intend to commit
   ROM-derived bytes. Use `length` + `crc32` (CRC-32 of those bytes at the
   address, per `nes_crc32()`), which keeps the bytes out of the repo.
@@ -444,6 +444,35 @@ that survive from §20:
   reference pixel keeps working (and solid black is what every
   outside-rectangle area is: palette entry 0 varies per location —
   green in town, brown elsewhere — and read as a coloured frame edge).
+* **Margin sprites come from emission captures, not OAM.** The game culls
+  per-part at `DrawMetasprite` (`$8331`/`$8380` loop tops, bank `$0E`);
+  read-only `[[mod_function_hook]]` callbacks there capture pre-cull
+  parts (16-bit screen pos in `$12` + signed dx — there is no high byte
+  to read; callers pre-cull whole objects), frozen world anchors, and
+  the compositor paints a snapshot of keyed persistent records from the
+  previous learn plus any part first captured this learn (emission
+  during F builds F+1's OAM, and objects emit on their own cadence —
+  per-frame lists flicker, keyed records with age pruning do not; a
+  previous-only paint made a newly emitting object appear one frame
+  late, measured live12). Sprite pixels paint by **ownership**:
+  anywhere the machine painted no sprite pixel (margins, stripe,
+  and machine-culled zones in cols 8–255 alike), never over a
+  machine sprite pixel, at every aspect — visibility follows
+  canvas width, never a per-aspect clip rule (clipping the stripe
+  made a dead zone a straddling character vanished into, measured
+  live15; the host's native copy preserves painted pixels via
+  `s_spr_painted` unless keep_native wins, or culled parts in clean
+  centre columns flash with the dirty-column cadence, measured
+  live32). Objects
+  the game has **never emitted** this location are synthesised
+  from their records — metasprite quads decoded from ROM
+  replicating `DrawMetasprite`'s selection, placed from the live
+  record world position every learn; captured parts always win
+  per object (measured live16: the woman in red, emitted only
+  ~157 frames after entry, now shows from entry). Hooks
+  return 0 always: frame log byte-identical with
+  them firing (measured). Object-class emitters outside
+  `DrawMetasprite` are not captured.
 * **Outside the location rectangle is solid black — clip, never pad.** The
   game's clamps overshoot by design (X−8, Y+40) into a padding screen the
   game itself can display at the native edges; a margin must clip to
@@ -1164,7 +1193,7 @@ the third-and-a-halfth of that list.
 | Path | Purpose |
 |------|---------|
 | `CMakeLists.txt` | Game project (root). Wraps the submodule's `runner/cyc/project.cmake` and adds `CXX` + `MODS` + `GAME_ID` + `HOST_EXTRAS`, which that file cannot express |
-| `src/game.toml` | Recompiler config. Currently the display `name` only, with a comment recording why every other key is absent |
+| `src/game.toml` | Recompiler config. Display `name`, `cycle_seed_file`, and the three margin-sprite hook sites, with a comment recording why every other key is absent |
 | `src/crys_host_extras.c` | Game-specific host code. The overscan crop (`present`), the `--record-input` recorder, the `CRYS_TRACE` scroll diagnostic (levels 1/2/3), and the widescreen feature's activation plugin |
 | `src/crys_ws.c` | The widescreen feature: the per-location ROM decode, the absolute camera snapshot, and the seam gate. See `docs/research.md` §23 |
 | `src/crys_recon.c` | The playfield rebuilt from the frame's own nametable, CHR and palette. Measured exact to 2.48% over a 3,200-frame town walk. The key to the map the camera has not reached (§20.6.4) |
