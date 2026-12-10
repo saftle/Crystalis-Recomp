@@ -142,14 +142,15 @@ off, the build is byte-identical to the unmodded game.
 
 ## What this recomp adds
 
-Five mods in the launcher's **Mods** screen are display features, all
+Six mods in the launcher's **Mods** screen are display features, all
 **off by default**.
 The crop and widescreen are mutually exclusive display modes; the CRT
 filter and the upscaler compose with either (and each other), running as
 the last stage of the present chain over whatever picture they present,
-and sprite-limit removal redraws that picture's sprites with no
-scanline cap. None of the five touches guest state: `--frame-log` is
-byte-identical with any of them on. A sixth mod, PPU overclocking, is
+sprite-limit removal redraws that picture's sprites with no scanline
+cap, and the diorama re-presents the playfield as a tilted scene.
+None of the six touches guest state: `--frame-log` is byte-identical
+with any of them on. A seventh mod, PPU overclocking, is
 different: it deliberately changes console timing (below). With
 everything off, the build is the unmodded game.
 
@@ -415,11 +416,16 @@ are fine; bulk game bytes are not.
 | `external/mesence/` | MesenCE, the reference emulator. Fetched at setup, gitignored |
 | `roms/` | Your ROM goes here (gitignored) |
 | `docs/` | [`README.md`](docs/README.md) (index), [`research.md`](docs/research.md) (measurements §1–§19), [`widescreen.md`](docs/widescreen.md) (§§20–23), [`plan.md`](docs/plan.md) (open items), [`verification.md`](docs/verification.md) (gates), [`known-issues.md`](docs/known-issues.md) (pitfalls), [`mesen-lua-api.md`](docs/mesen-lua-api.md) (oracle API) |
-| [`src/crys_host_extras.c`](src/crys_host_extras.c) | Game-specific host code — the overscan crop, the playthrough recorder, the `CRYS_TRACE` scroll diagnostic (summary / per frame / per scanline), and the widescreen feature's activation |
+| [`src/crys_host_extras.c`](src/crys_host_extras.c) | Game-specific host code — the overscan crop, the playthrough recorder, the `CRYS_TRACE` scroll diagnostic (summary / per frame / per scanline), widescreen activation, and the activation wiring for the other features below |
 | [`src/crys_ws.c`](src/crys_ws.c) · [`src/crys_ws.h`](src/crys_ws.h) | The widescreen feature itself — the per-location ROM decode, the absolute camera snapshot, the seam gate, margin-sprite capture/synthesis |
+| [`src/crys_display.c`](src/crys_display.c) (+ `crys_crt_filter.c`, `crys_epx.c`, `crys_mmpx.c`, `crys_xbr.c`) | The picture filters — CRT/composite and the pixel-art upscaler, the last present stage over crop/widescreen output |
+| [`src/crys_flicker.c`](src/crys_flicker.c) | Remove-sprite-limit — every live OAM sprite redrawn over the background capture, no 8-per-scanline cap |
+| [`src/crys_diorama.c`](src/crys_diorama.c) | The diorama (2.5D) view — the playfield as a tilted-floor scene through the engine voxel renderer; status band restored after |
+| [`src/crys_cheats.c`](src/crys_cheats.c) | The cheat engine (RetroArch `.cht`) — the one unit that writes guest RAM, kept separate so that boundary is visible in the tree |
+| [`src/crys_demo.c`](src/crys_demo.c) · [`src/crys_demo_ui.cpp`](src/crys_demo_ui.cpp) | Demo capture/replay (`.crysdemo` archives) and its in-game replay browser overlay |
 | [`src/crys_recon.c`](src/crys_recon.c) · [`src/crys_recon.h`](src/crys_recon.h) | The playfield rebuilt from the frame's own state — retained as a diagnostic (the shipped margins decode the location from ROM instead) |
 | [`src/cycle_seeds.txt`](src/cycle_seeds.txt) | 10,307 discovery roots (21 banks) merged from a boot and two playthroughs |
-| `mods/packages/` | Five packages, all off by default: `crystalis.overscan-crop` (the game's own 248×222 rectangle, measured) and `crystalis.widescreen` (16:9 / 21:9 / 32:9, with the map in the margins), mutually exclusive; plus `crystalis.crt` and `crystalis.upscaler` picture filters, which compose with either, and `crystalis.ppu-overclock` |
+| `mods/packages/` | Seven packages, all off by default: `crystalis.overscan-crop` (the game's own 248×222 rectangle, measured) and `crystalis.widescreen` (16:9 / 21:9 / 32:9, with the map in the margins), mutually exclusive; plus `crystalis.crt` and `crystalis.upscaler` picture filters, `crystalis.remove-sprite-limit` and `crystalis.diorama`, which compose with either, and `crystalis.ppu-overclock` |
 | [`tools/play_record.sh`](tools/play_record.sh) | Plays the game in a window and records the session as a replayable vector **plus a save state**, so the capture pins the machine and a replay can be checked. Mod selection is generated per run (`CRYS_MODS=`, empty = stock) instead of inherited from the last session |
 | [`tools/state/`](tools/state/) | Takes that save state out of a running window, and compares a replay against it |
 | `tools/tas/` | The co-simulation harness — `run_tas.py`, `diff_tas.py`, `cycframe.py`, the vector converters |
@@ -437,14 +443,20 @@ Crystalis Recomp/
 ├── src/
 │   ├── game.toml                  # recompiler config: title, seeds, sprite hook sites
 │   ├── cycle_seeds.txt            # 10,307 discovery roots (100% native)
-│   ├── crys_host_extras.c         # crop, recorder, scroll diagnostic, widescreen hookup
+│   ├── crys_host_extras.c         # crop, recorder, trace, feature wiring
 │   ├── crys_ws.c · .h             # widescreen: ROM decode, gate, margin sprites
+│   ├── crys_display.c (+ filters) # CRT + pixel-art upscaler present stage
+│   ├── crys_flicker.c             # remove sprite limit (live-OAM redraw)
+│   ├── crys_diorama.c             # diorama 2.5D view (experimental)
+│   ├── crys_cheats.c              # .cht cheat engine (writes guest RAM)
+│   ├── crys_demo.c · crys_demo_ui.cpp # demo capture/replay + browser
 │   └── crys_recon.c · .h          # frame-capture playfield rebuild (diagnostic)
 ├── external/
-│   ├── nesrecomp/                 # engine (pinned submodule, two patches on top)
+│   ├── nesrecomp/                 # engine (pinned submodule, four patches on top)
 │   ├── recomp-ui/                 # launcher + in-game menu (pinned submodule)
 │   └── mesence/                   # MesenCE oracle (gitignored, fetched at setup)
-├── mods/packages/                  # overscan-crop + widescreen (exclusive) + crt + upscaler
+├── mods/packages/                  # crop + widescreen (exclusive) + crt/upscaler/sprite-limit/diorama/ppu-overclock
+├── cheats/                         # the shipped .cht cheat file (copied beside nes_game)
 ├── tools/
 │   ├── play_record.sh             # play in a window, record the session
 │   ├── state/                     # save-state anchors: pin the machine, not just the inputs
@@ -452,7 +464,7 @@ Crystalis Recomp/
 │   └── ws_*.py                    # widescreen/present diagnostics
 ├── tas/vectors/                   # recorded input vectors
 ├── build-cycle/                   # the build (gitignored)
-├── patches/                       # engine patches — two active, one archived
+├── patches/                       # engine patches — four active, one archived
 ├── docs/                          # index, research, widescreen, plan, verification, known-issues, mesen-lua-api
 ├── setup.sh · build_and_run.sh · CMakeLists.txt
 ├── AGENTS.md                      # operating manual for coding agents
@@ -476,10 +488,19 @@ margin-sprite capture/synthesis. It reads ROM/RAM and writes nothing to
 the guest; its isolated scopes restore the machine bit-for-bit.
 
 **`src/crys_host_extras.c`** is the host side: crop presentation, the
-`--record-input` recorder, the `CRYS_TRACE` diagnostic, and widescreen
-activation. Nothing in any of the three units writes guest state — that
-boundary is the property the whole design is built around, and the
-frame-log proofs above exist to keep it true.
+`--record-input` recorder, the `CRYS_TRACE` diagnostic, widescreen
+activation, and the activation wiring for everything else. The other
+feature units follow the same boundary: `src/crys_display.c` (picture
+filters), `src/crys_flicker.c` (sprite-limit redraw) and
+`src/crys_diorama.c` (2.5D view) present only and write no guest state;
+`src/crys_demo.c` records and replays guest state without writing it.
+The one deliberate exception is `src/crys_cheats.c`, kept separate
+precisely because it writes guest RAM — with every row off (the shipped
+default) it is byte-identical to stock, which is the form its gate
+takes. That boundary — presentation reads the machine, only cheats
+write it, and only when a player arms them — is the property the whole
+design is built around, and the frame-log proofs above exist to keep
+it true.
 
 **`mods/packages/*/*/manifest.toml`** are declarations, not code. A
 `.nesmod` archive may not carry native code, so each package names a
@@ -501,6 +522,10 @@ different licence from the code it points at (see [`NOTICE.md`](NOTICE.md)).
 | `--present-out PATH --present-every N` | writes what the **window** would show, crop and margins included — the only path that can exercise a presentation mod |
 | `--crop WHAT` | `L:T:R:B` pixels, `game` for this cartridge's rectangle, or `off`; overrides the mod selection |
 | `--mods-root DIR` | the mod catalog. **A headless run reads no mods without it**, so a feature enabled in `state.toml` silently stays off |
+| `--crt 0\|1` `--upscaler KIND` `--upscaler-scale N` `--remove-sprite-limit` `--diorama 0\|1` | the picture/presentation features, from the command line (they override the saved catalog selection; `--present-out` is the path that shows them) |
+| `--ppu-overclock N` | extra blank scanlines before the NMI, 0–262 — deliberately changes console timing, so cycles/frame is ~2× at 262 |
+| `--cheat CODE` `--cheats FILE` `--no-cheats` | arm libretro cheat code(s) now / load a `.cht` file / drop every loaded cheat (restoring frozen RAM bytes) |
+| `--demo-record NAME` `--demo-play FILE` `--demo-list` | record a `.crysdemo` capture from power-on / replay one / list captures and exit (pass a headless flag like `--frames 1` for the listing path) |
 | `--frame-log-at mesen --frame-log FILE` | per-frame state snapshots (RAM, CIRAM, palette, OAM, picture indices) for co-simulation |
 | `--mem-frame N --mem-out FILE` | memory dump at a frame |
 | `--miss-log FILE` | lists ROM addresses that ran on the interpreter, as `4k:<bank>:<addr> <count>` — the input to `src/cycle_seeds.txt` |
@@ -562,8 +587,12 @@ Three layers, all comparing state rather than pixels (full manual:
   while byte state diverges understoodly from ~f215. The two sides label
   frames one apart and picture/state need different shifts; `diff_tas.py`
   measures both every run.
-- **Presentation proofs** — crop and widescreen frame logs byte-identical
-  on/off; centre pixel-exact in steady state; gates above.
+- **Presentation proofs** — every presentation mod's frame log is
+  byte-identical on/off (crop, widescreen, picture filters,
+  sprite-limit removal, diorama; cheats likewise with every row off);
+  the centre is pixel-exact in steady state; per-mod gates are in
+  [`docs/verification.md`](docs/verification.md). The PPU overclock is
+  the one feature that changes timing by design.
 - **Seed identity** — seeded vs unseeded frame logs byte-identical
   (8,129,532 B / 60f and 392 MB / 2,895f). Re-run after any seed change.
 
@@ -588,7 +617,7 @@ keyboard ~5400, skipped with START.
 
 | Knob | What it does |
 |---|---|
-| `CRYS_MODS` | which mods are on (`crop-overscan`, `widescreen`); unset/empty = stock. Generated into `state.toml` per run, never inherited |
+| `CRYS_MODS` | which mods are on — a comma/space list of feature ids (`crop-overscan`, `widescreen`, `crt`, `upscaler`, `ppu-overclock`, `remove-sprite-limit`, `diorama`); unset/empty = stock. Generated into `state.toml` per run, never inherited. Options beyond widescreen's aspect/redraw-edges use their manifest defaults in captures |
 | `CRYS_ASPECT` | widescreen aspect (`16:9` default in this script; the launcher default is also 16:9) |
 | `CRYS_REDRAW_EDGES` | `on`\|`off` — repaint entering-edge columns from the decode (default on) |
 | `CRYS_ANCHOR` | frame to write `state.bin` at (default 2400; `0` disables) |

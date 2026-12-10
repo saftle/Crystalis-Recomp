@@ -163,16 +163,20 @@
 #                   but zeros cannot be replayed (see below), and letting an
 #                   extra change it would produce exactly that silently.
 #
-#                   Not a cheat interface, though it is shaped like one: this
-#                   cartridge has no cheat engine and no --cheat flag, and the
-#                   stock engine at the pinned revision has no notion of either.
-#                   Anything the binary does not recognise stops it with
-#                   "unknown argument" and exit 2, which surfaces here as "no
-#                   vector written".
+#                   One shape that works through here:
+#                   CRYS_EXTRA="--cheat 03C1:FF" arms a cheat for the capture
+#                   (cheats write guest RAM, so a capture taken with one armed
+#                   is a different machine -- which is exactly why it is
+#                   printed on every replay command). Anything the binary
+#                   does not recognise stops it with "unknown argument" and
+#                   exit 2, which surfaces here as "no vector written".
 #   CRYS_LAUNCHER   1 keeps the recomp-ui launcher; 0 skips it  (default 0)
 #   CRYS_UNCAPPED   1 runs as fast as the machine can   (default 0, frame-paced)
 #   CRYS_MODS       which mods are on: a comma/space list of feature ids
-#                   (crop-overscan, widescreen). The script GENERATES the
+#                   (crop-overscan, widescreen, crt, upscaler,
+#                   ppu-overclock, remove-sprite-limit, diorama). Options
+#                   beyond widescreen's aspect/redraw_edges use their
+#                   manifest defaults in captures. The script GENERATES the
 #                   catalog state.toml from this list and writes it to both
 #                   the capture's private mods/ and build-cycle/mods/ before
 #                   the run -- the windowed host reads the latter and rewrites
@@ -239,11 +243,16 @@ EXTRA="${CRYS_EXTRA:-}"
 # Every feature the catalog ships, in catalog order. Written out rather than
 # scraped from the manifests so a typo in CRYS_MODS fails here with a usable
 # message (the sibling project's SDB_MODS shape, ported 2026-12-09).
-FEATURES=(crop-overscan widescreen)
+FEATURES=(crop-overscan widescreen crt upscaler ppu-overclock remove-sprite-limit diorama)
 feat_pkg() {
     case "$1" in
         crop-overscan) echo crystalis.overscan-crop ;;
         widescreen)    echo crystalis.widescreen ;;
+        crt)           echo crystalis.crt ;;
+        upscaler)      echo crystalis.upscaler ;;
+        ppu-overclock) echo crystalis.ppu-overclock ;;
+        remove-sprite-limit) echo crystalis.remove-sprite-limit ;;
+        diorama)       echo crystalis.diorama ;;
         *) return 1 ;;
     esac
 }
