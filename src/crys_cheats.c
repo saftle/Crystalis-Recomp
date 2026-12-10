@@ -64,6 +64,7 @@
 #include "recomp_runtime_ui.h"
 
 #include "crys_cheats.h"
+#include "crys_demo.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -811,8 +812,10 @@ void crys_cheats_tcp_setup(void *ctx)
     cyc_tcp_register("cheats",
                      "cheats: op list|on|off|offall, index for on/off",
                      crys_cheat_tcp);
-    /* The demo system's TCP commands register here too (step 5): the
-     * host extras struct has only one tcp_setup callback. */
+    /* The demo system's TCP commands register here too: the host extras
+     * struct has only one tcp_setup callback, so this is the place both
+     * are wired in. */
+    crys_demo_tcp_setup(ctx);
 }
 
 /* ------------------------------------------------------------------------- *

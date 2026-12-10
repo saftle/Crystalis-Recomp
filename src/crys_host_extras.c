@@ -185,6 +185,8 @@
 #include "cyc_video.h"
 
 #include "crys_cheats.h"
+#include "crys_demo.h"
+#include "crys_demo_ui.h"
 #include "crys_display.h"
 #include "crys_recon.h"
 #include "crys_ws.h"
@@ -573,7 +575,7 @@ static bool crys_rec_active(void) { return s_rec != NULL; }
  * well as on --exit-after. The frame count is only known here and a replay needs
  * it for --frames: getting it wrong silently replays too little or too much of
  * the run, which reads as "the artifact did not reproduce". */
-static void crys_rec_close(void)
+void crys_rec_close(void)
 {
     if (!s_rec) return;
     fprintf(s_rec, "# %ld frames, %d input steps\n", s_frame, s_rec_steps);
@@ -583,7 +585,7 @@ static void crys_rec_close(void)
             s_frame, s_rec_steps, s_rec_path);
 }
 
-static bool crys_rec_start(const char *path)
+bool crys_rec_start(const char *path)
 {
     snprintf(s_rec_path, sizeof s_rec_path, "%s", path);
     s_rec = fopen(path, "w");
@@ -643,6 +645,7 @@ static bool crys_rec_start(const char *path)
 static void crys_frame_end(void *ctx)
 {
     (void)ctx;
+    crys_demo_frame_end();
     /* Armed cheat freezes land here, once a frame, whether or not the
      * frame was presented (src/crys_cheats.c; the one unit that writes
      * guest RAM). */
@@ -1201,6 +1204,9 @@ static void crys_frame_end(void *ctx)
 static void crys_frame_begin(void *ctx)
 {
     (void)ctx;
+    /* Replay feeds inputs here, after the host's input commit and before
+     * the frame runs (src/crys_demo.c). */
+    crys_demo_frame_begin();
     s_frame++;
     /* The presented width follows the camera: a pannable screen is wide, and
      * everything else is presented exactly as it always was. A width request is
@@ -1299,6 +1305,7 @@ __attribute__((destructor)) static void crys_report(void)
     crys_rec_close();
     crys_display_report();
     crys_cheats_report();
+    crys_demo_close();
     if (s_recon_frames)
         fprintf(stderr, "crys: the reconstruction over %ld frames: %ld of %ld pixels "
                         "differ (%.3f%%)\n", s_recon_frames, s_recon_bad, s_recon_n,
@@ -1680,6 +1687,9 @@ static const CycHostOption CRYS_OPTIONS[] = {
     { "--cheat", true, "arm a libretro cheat code now, e.g. --cheat 03C1:FF; repeat, or join several with ';'" },
     { "--cheats", true, "load a RetroArch .cht cheat file (supersedes any --cheat already given)" },
     { "--no-cheats", false, "drop every loaded cheat and restore stock RAM" },
+    { "--demo-record", true, "record a demo capture to replays/<name>.crysdemo" },
+    { "--demo-play", true, "replay a demo capture from a .crysdemo file" },
+    { "--demo-list", false, "list available demo captures and exit" },
 };
 
 static bool crys_option(void *ctx, const char *name, const char *value)
@@ -1716,6 +1726,13 @@ static bool crys_option(void *ctx, const char *name, const char *value)
         }
         crys_oc_apply((int)v);
         return true;
+    }
+    {
+        /* The demo system is a separate translation unit; it runs before
+         * the cheats so --demo-play sets up before anything else checks
+         * state. -1 means "not ours". */
+        int rc = crys_demo_option(name, value);
+        if (rc >= 0) return rc != 0;
     }
     {
         /* Cheats are a separate translation unit (src/crys_cheats.c, the
@@ -1880,19 +1897,28 @@ static void crys_power_on(void *ctx)
      * --cheat) turns a code on. */
     crys_cheats_set_trace(t && t[0] == '1');
     crys_cheats_power_on();
+    crys_demo_power_on();
     {
         /* The host copies menu_items once, so the combined array has to
-         * outlive this function -- static storage. Step 5 adds the demo
-         * system's rows to this same array. */
+         * outlive this function -- static storage. Cheats rows first,
+         * then the demo system's Replays rows. */
         static RecompRuntimeUiItem s_all_items[256];
         static char s_all_keys[256][64];
-        size_t cn = 0;
+        size_t cn = 0, dn = 0;
         const struct RecompRuntimeUiItem *ci = crys_cheats_menu_items(&cn);
+        const struct RecompRuntimeUiItem *di = crys_demo_menu_items(&dn);
         size_t total = 0;
         for (size_t i = 0; i < cn && total < 256; i++) {
             s_all_items[total] = ci[i];
             snprintf(s_all_keys[total], sizeof s_all_keys[0], "%s",
                      ci[i].key ? ci[i].key : "");
+            s_all_items[total].key = s_all_keys[total];
+            total++;
+        }
+        for (size_t i = 0; i < dn && total < 256; i++) {
+            s_all_items[total] = di[i];
+            snprintf(s_all_keys[total], sizeof s_all_keys[0], "%s",
+                     di[i].key ? di[i].key : "");
             s_all_items[total].key = s_all_keys[total];
             total++;
         }
@@ -1930,9 +1956,12 @@ static int crys_menu_set_value(void *ctx, const RecompRuntimeUiItem *item,
 
 static int crys_menu_run_action(void *ctx, const RecompRuntimeUiItem *item)
 {
-    (void)ctx;
-    (void)item;
-    return 0;   /* cheat rows are BOOLs; demo actions arrive at step 5 */
+    if (!item || !item->key) return 0;
+    /* Prefix length derived from the literal (see crys_cheat_index):
+     * "crys.demo." is 10 chars where the sister project's was 9. */
+    if (!strncmp(item->key, "crys.demo.", sizeof("crys.demo.") - 1))
+        return crys_demo_menu_run_action(ctx, item);
+    return 0;
 }
 
 static int crys_menu_is_enabled(void *ctx, const RecompRuntimeUiItem *item)
@@ -1942,6 +1971,8 @@ static int crys_menu_is_enabled(void *ctx, const RecompRuntimeUiItem *item)
         const struct RecompRuntimeUiCallbacks *cb = crys_cheats_menu_callbacks();
         return cb && cb->is_enabled ? cb->is_enabled(ctx, item) : 0;
     }
+    if (!strncmp(item->key, "crys.demo.", sizeof("crys.demo.") - 1))
+        return crys_demo_menu_is_enabled(ctx, item);
     return 0;
 }
 
@@ -1967,6 +1998,8 @@ static CycHostExtras CRYS_EXTRAS = {
     .option_count = sizeof CRYS_OPTIONS / sizeof CRYS_OPTIONS[0],
     .option = crys_option,
     .tcp_setup = crys_cheats_tcp_setup,
+    .ui_is_open = crys_demo_ui_is_open,
+    .ui_render = crys_demo_ui_render,
     /* This title's shipped sound is the band-limited synthesis: the
      * windowed host seeds it as the default when config.ini has no
      * [Audio] Synthesis key (patches/002); a saved key wins. */

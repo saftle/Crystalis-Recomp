@@ -62,6 +62,8 @@ nesrecomp_add_cycle_game(nes_game
                 "${CMAKE_CURRENT_LIST_DIR}/src/crys_mmpx.c"
                 "${CMAKE_CURRENT_LIST_DIR}/src/crys_xbr.c"
                 "${CMAKE_CURRENT_LIST_DIR}/src/crys_cheats.c"
+                "${CMAKE_CURRENT_LIST_DIR}/src/crys_demo.c"
+                "${CMAKE_CURRENT_LIST_DIR}/src/crys_demo_ui.cpp"
     ${options})
 
 # The picture filters are hot: the CRT filter runs over nine output pixels

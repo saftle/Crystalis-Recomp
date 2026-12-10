@@ -14,7 +14,8 @@ decode/compositor), `src/crys_recon.c` (a diagnostic rebuild), and
 `src/crys_display.c` with `src/crys_crt_filter.c`, `src/crys_epx.c`,
 `src/crys_mmpx.c`, `src/crys_xbr.c` (the picture filters; the last four
 carry the third-party notices below), `src/crys_cheats.c` (the cheat
-engine), alongside `CMakeLists.txt`,
+engine), `src/crys_demo.c` / `src/crys_demo_ui.cpp` (demo capture/replay),
+alongside `CMakeLists.txt`,
 `src/game.toml` and the surrounding scripts — the licence above covers those.
 A `.nesmod` manifest package cannot be licensed separately from the code it
 declares, because it is a pointer, not an implementation.

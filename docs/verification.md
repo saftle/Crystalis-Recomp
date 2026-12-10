@@ -222,6 +222,42 @@ looks. (`src/crys_cheats.c`; the shipped file's provenance is in
    a stale constant makes every row parse as index 0, so all rows
    mirror each other.
 
+## Verifying the demo system
+
+Separate unit from the presentation mods (`src/crys_demo.c` +
+`src/crys_demo_ui.cpp`): it records and replays guest state, not pixels.
+
+1. **Recording captures the RNG anchor.** `--demo-record NAME` saves a
+   state at recording start (with background capture enabled first, so
+   the state carries the record the loader's validate hook expects)
+   and the input schedule via the `--record-input` machinery.
+2. **Replay reproduces the run.** A recorded `crys_playthrough`
+   (2,895 frames from power-on) replays from its archive with a
+   byte-identical `--hash-out` to the direct `--input` run. That
+   equality is also the proof that replay feeds **both** input paths
+   (`cyc_session_logical_input()` and `cyc_set_controller()` for the
+   `$4016` hardware registers) — either one alone loses the run.
+   Loading tries the state with background capture off, then on,
+   so archives saved either way load.
+3. **Full cycle over TCP** (`demo` command, needs the
+   `NESRECOMP_DEBUG_TCP=ON` build): `start → stop → load → pause →
+   resume → stop_playback` walks idle → recording → idle → playing →
+   paused → playing → idle, and `list` shows the archives. While
+   paused, `demo_frame_begin` feeds no new steps and re-publishes the
+   held buttons, so host input cannot steer the paused machine.
+4. **Browser opens.** `demo browse` (or the menu's Browse Replays row)
+   opens the ImGui overlay listing `replays/*.crysdemo` beside the
+   settings path with frame counts from each archive's meta; loading
+   from it closes the browser. Screenshot gate: the overlay lists the
+   recording with its anchor frame.
+5. **Traps, both measured:** filename-suffix offsets come from the
+   literal (`".crysdemo"` is 9 chars where the sister project's was 8;
+   a hand-counted 8 made listings find nothing), and `--demo-list`
+   alone opens the launcher and waits — pass a headless flag
+   (`--frames 1`) for the listing-and-exit path.
+6. **Not a replacement for `tools/play_record.sh`** (plan item 10):
+   no screenshots, no trace, no two-state anchor+probe check.
+
 ## Verifying the audio default (band-limited synthesis)
 
 Presentation of the audio stream only; the guest must not move.

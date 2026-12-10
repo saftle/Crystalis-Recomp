@@ -104,7 +104,11 @@
     conditional/GG≡raw/TCP-disarm gates measured (see
     `docs/verification.md`). Found testing it: 199 cheat rows overflowed
     the menu's 128-row array and silently dropped Save states — patch
-    004 raises it to 512, System section verified present.
+    004 raises it to 512, System section verified present. Step 5 done:
+    demo/replay system (`.crysdemo` archives, menu/CLI/TCP), replay of a
+    recorded playthrough byte-identical by `--hash-out`, TCP cycle and
+    browser screenshot verified; suffix-offset trap recorded in
+    `docs/verification.md`.
 
 ## Completed items
 

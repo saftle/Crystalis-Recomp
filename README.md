@@ -136,6 +136,7 @@ off, the build is byte-identical to the unmodded game.
 | **Upscaler** | EPX (3×), MMPX (2×) or xBR level 2/3 (2×–4×) pixel-art scaling of the presented picture. Presentation only; set the window scale to 1 (the scaler *is* the scale) |
 | **PPU overclocking** | Extra blank scanlines before the NMI (0–262), giving the guest more CPU time per frame. Deliberately changes console timing — off by default, not hardware-accurate; measured on this cart, the story intro runs ~40 frames ahead at 262 lines |
 | **Cheats** | RetroArch `.cht` files (132 entries shipped, all off — one in-game menu row each): freezes, conditional writes, Game Genie / Pro Action Replay spellings. This one writes guest RAM on purpose; off is byte-identical to stock |
+| **Replays** | Record a session to a self-contained `.crysdemo` (anchor save state + input schedule + mod config) and replay it later from the same point: in-game menu, `--demo-record/--demo-play/--demo-list`, or TCP `demo` commands |
 
 ## What this recomp adds
 
@@ -181,6 +182,24 @@ story intro runs ~40 frames ahead by f1250, gameplay frames are mostly
 picture-identical at the same frame, and the title still leaves on the
 scripted START — no spurious input (patch 003 keeps the pad clocked
 inside the added window).
+
+### Replays
+
+*In-game menu → Replays → Browse Replays, or `--demo-record` / `--demo-play`
+/ `--demo-list`, or the TCP `demo` command*
+
+Record a play session to a self-contained `.crysdemo` file — the machine
+state at recording start (the RNG anchor), the input schedule, the mod
+configuration and metadata — and replay it later from the same point
+with the same inputs. Pause/resume/stop-watching are menu rows and TCP
+commands (`demo_pause` etc.) alongside start/stop/load/browse.
+
+This does not replace `tools/play_record.sh`: that captures per-frame
+screenshots, the `CRYS_TRACE` log and two anchor+probe save states for
+the measurement tools, while a `.crysdemo` captures only inputs and one
+state — enough to *watch* a session again identically (measured:
+replaying a recorded playthrough reproduces its `--hash-out` byte for
+byte), not enough to analyse it.
 
 ### Cheats
 
