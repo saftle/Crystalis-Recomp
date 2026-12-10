@@ -74,10 +74,11 @@ jobs:
         run: |
           # The ROM itself is gitignored; this catches a copy that landed
           # somewhere else, plus the other bulk-binary shapes a ROM can take.
-          # The header screenshot and the RAID footer image are the two
-          # deliberate exceptions: presented output / community artwork,
-          # listed by exact path so nothing else slips through.
-          hits=$(git ls-files | grep -Ei '\.(nes|png|ppm|bin|fds|zip|7z|rar)$' | grep -v -E '^(Screenshot_2026-12-09_16-34-23\.png|\.github/raid-discord\.png)$' || true)
+          # The header screenshot, the RAID footer image and the launcher
+          # icon are the deliberate exceptions: presented output / community
+          # artwork / app icon, listed by exact path so nothing else slips
+          # through.
+          hits=$(git ls-files | grep -Ei '\.(nes|png|ppm|bin|fds|zip|7z|rar)$' | grep -v -E '^(Screenshot_2026-12-09_16-34-23\.png|\.github/raid-discord\.png|docs/assets/icon\.png)$' || true)
           if [ -n "$hits" ]; then
             echo "$hits"
             echo "::error::game-derived blobs are tracked in this repository"
