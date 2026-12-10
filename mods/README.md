@@ -1,8 +1,8 @@
 # Mod packages
 
-**Six ship: `crystalis.overscan-crop`, `crystalis.widescreen`,
-`crystalis.crt`, `crystalis.upscaler`, `crystalis.ppu-overclock` and
-`crystalis.remove-sprite-limit`.** The crop presents the game's own **248×222**
+**Seven ship: `crystalis.overscan-crop`, `crystalis.widescreen`,
+`crystalis.crt`, `crystalis.upscaler`, `crystalis.ppu-overclock`,
+`crystalis.remove-sprite-limit` and `crystalis.diorama`.** The crop presents the game's own **248×222**
 rectangle of the 256×240 picture instead of all of it — which is what an
 emulator's overscan removal does, and what a video of this game in one shows. It
 is off by default, and the rectangle is derived from the box the game draws

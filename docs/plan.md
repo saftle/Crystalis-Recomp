@@ -119,6 +119,10 @@
     whole-block stamp that broke redraw-edges was measured and
     replaced). The captured-list model was measured and discarded
     (ghosts hidden sprites under this game's per-frame OAM rebuild).
+    Step 8 done: diorama v0 (flat floor, bottom status band restored
+    pixel-identical over the playthrough, frame-log identical;
+    title/story exclusion measured and rejected — no clean
+    discriminator on this cart, documented in `docs/verification.md`).
 
 ## Completed items
 

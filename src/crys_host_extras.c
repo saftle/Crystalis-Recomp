@@ -187,6 +187,7 @@
 #include "crys_cheats.h"
 #include "crys_demo.h"
 #include "crys_demo_ui.h"
+#include "crys_diorama.h"
 #include "crys_flicker.h"
 #include "crys_display.h"
 #include "crys_recon.h"
@@ -455,6 +456,12 @@ static const uint32_t *crys_present_base(void *ctx, int *width, int *height)
      * crop below repoints at the same w/h, so both paths (stock hole
      * crop, wide canvas) see the redrawn native picture. */
     src = crys_flicker_stamp(src, w, h);
+
+    /* Diorama (src/crys_diorama.c): re-present the 240-row picture as a
+     * tilted-floor scene. Runs here, before the crop below, because
+     * the scene samples the full playfield rows 0-191; its own
+     * bottom-band restore keeps the status bar the machine's. */
+    src = crys_diorama_present(src, &w, &h);
 
     int l = s_crop_l, t = s_crop_t, r = s_crop_r, b = s_crop_b;
     /* WIDESCREEN: NEVER TAKE THE LEFT HOLE. The hole deletes native
@@ -1700,6 +1707,7 @@ static const CycHostOption CRYS_OPTIONS[] = {
     { "--demo-play", true, "replay a demo capture from a .crysdemo file" },
     { "--demo-list", false, "list available demo captures and exit" },
     { "--remove-sprite-limit", false, "draw every attempted sprite host-side, so characters are never truncated or dropped by the 8-per-scanline limit" },
+    { "--diorama", true, "present the picture as a tilted-floor diorama scene (0/1; default follows the launcher)" },
 };
 
 static bool crys_option(void *ctx, const char *name, const char *value)
@@ -1736,6 +1744,12 @@ static bool crys_option(void *ctx, const char *name, const char *value)
         }
         crys_oc_apply((int)v);
         return true;
+    }
+    {
+        /* The diorama is a separate translation unit
+         * (src/crys_diorama.c); -1 means "not ours". */
+        int rc = crys_diorama_option(name, value);
+        if (rc >= 0) return rc != 0;
     }
     {
         /* Sprite-limit removal is a separate translation unit
@@ -1901,6 +1915,7 @@ static void crys_power_on(void *ctx)
     }
     const char *t = getenv("CRYS_TRACE");
     crys_display_set_trace(t && t[0] == '1');
+    crys_diorama_set_trace(t && t[0] == '1');
     const char *synth = getenv("CRYS_AUDIO_SYNTH");
     cyc_set_audio_synthesis(synth &&
                             (!strcmp(synth, "legacy") ||
@@ -2010,6 +2025,7 @@ static CycHostExtras CRYS_EXTRAS = {
     .frame_begin = crys_frame_begin,
     .frame_end = crys_frame_end,
     .input = crys_input,
+    .event = crys_diorama_event,
     .options = CRYS_OPTIONS,
     .option_count = sizeof CRYS_OPTIONS / sizeof CRYS_OPTIONS[0],
     .option = crys_option,
@@ -2050,6 +2066,8 @@ static void register_crys_mods(void)
     nes_mod_register_activation_plugin("crystalis.ppu-overclock", crys_oc_enable);
     nes_mod_register_reset_callback(crys_flicker_disable);
     nes_mod_register_activation_plugin("crystalis.remove-sprite-limit", crys_flicker_enable);
+    nes_mod_register_reset_callback(crys_diorama_disable);
+    nes_mod_register_activation_plugin("crystalis.diorama", crys_diorama_enable);
     crys_ws_register_sprite_hooks();
 
 }

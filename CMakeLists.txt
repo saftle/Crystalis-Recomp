@@ -65,6 +65,7 @@ nesrecomp_add_cycle_game(nes_game
                 "${CMAKE_CURRENT_LIST_DIR}/src/crys_demo.c"
                 "${CMAKE_CURRENT_LIST_DIR}/src/crys_demo_ui.cpp"
                 "${CMAKE_CURRENT_LIST_DIR}/src/crys_flicker.c"
+                "${CMAKE_CURRENT_LIST_DIR}/src/crys_diorama.c"
     ${options})
 
 # The picture filters are hot: the CRT filter runs over nine output pixels
@@ -82,11 +83,28 @@ if(NOT MSVC)
         PROPERTIES COMPILE_OPTIONS "-O3")
 endif()
 
-# The mod catalog lives beside the executable. Four packages ship
+# The diorama view (src/crys_diorama.c) rides the engine's presentation-only
+# voxel renderer: the cycle adapter (cyc_presentation.c) plus the two
+# shared sources, compiled with NESRECOMP_CYCLE_PRESENTATION so they read
+# the cycle machine instead of the legacy function-level runner. The
+# voxel adapter reads camera keybinds through keybinds.c.
+target_sources(nes_game PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/external/nesrecomp/runner/cyc/cyc_presentation.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/external/nesrecomp/runner/src/voxel_renderer.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/external/nesrecomp/runner/src/voxel_screen_profile.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/external/nesrecomp/runner/src/keybinds.c")
+set_source_files_properties(
+    "${CMAKE_CURRENT_SOURCE_DIR}/external/nesrecomp/runner/src/voxel_renderer.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/external/nesrecomp/runner/src/voxel_screen_profile.c"
+    PROPERTIES COMPILE_DEFINITIONS "NESRECOMP_CYCLE_PRESENTATION")
+target_include_directories(nes_game PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/external/nesrecomp/runner/include")
+
+# The mod catalog lives beside the executable. Six packages ship
 # (crystalis.overscan-crop and crystalis.widescreen, mutually exclusive;
-# crystalis.crt and crystalis.upscaler, which compose with either), all
-# off by default, so the copy preloads them on a fresh build with nothing
-# else to do.
+# crystalis.crt, crystalis.upscaler, crystalis.remove-sprite-limit and
+# crystalis.diorama, which compose with either), all off by default, so
+# the copy preloads them on a fresh build with nothing else to do.
 #
 # Note that copy_directory only ADDS: a package deleted from mods/ still lingers
 # in an existing build tree until you remove build-cycle/mods/packages/<id>/ by

@@ -1,0 +1,69 @@
+# crystalis.diorama - present the picture as a tilted-floor scene.
+#
+# WHAT IT IS. A 2.5D "diorama" view through the engine's own
+# presentation-only voxel renderer: the playfield (rows 0-191) tilts
+# like a tabletop model, sprites stand as cards on it, and the status
+# bar (rows 192-239, pinned by the game's MMC3 split) stays flat and
+# intact below. Presentation only; the guest is untouched (frame log
+# byte-identical with it on or off).
+#
+# HIGHLY EXPERIMENTAL -- a proof of concept, not recommended for
+# normal play (same status as the sister project's diorama, from
+# which this is ported): the floor is flat (no relief), culled
+# objects have no card, and a sprite's card stands at the depth of
+# its own bottom row so touching objects can separate under
+# perspective. The scene samples the machine's native 256 columns;
+# on the widescreen canvas the margins become sky while a scene is
+# presented. It runs before the overscan crop and the picture
+# filters in the present chain, so crop/filters still apply on top.
+#
+# This package is DATA ONLY -- a declaration of a feature whose
+# implementation is src/crys_diorama.c plus the engine voxel sources
+# it drives, compiled into nes_game and registered by the stable id
+# below. A .nesmod archive cannot carry native code (see the
+# framework's docs/MOD_PACKAGES.md), so the licence here necessarily
+# matches the licence of the code that does the work; it is not
+# separately licensed.
+
+format_version = 1
+id = "crystalis.diorama"
+version = "1.0.0"
+name = "Diorama"
+author = "Crystalis Recomp"
+description = "Presents the playfield as a tilted-floor diorama scene -- the same pixels, viewed like a tabletop. The status bar stays flat. Highly experimental. Presentation only."
+license = "PolyForm-Noncommercial-1.0.0"
+resolver = "declarative"
+save_compatibility = "shared"
+
+# Lowercase CRC-32 of the cartridge payload after the iNES header.
+[[target]]
+game_id = "crystalis"
+rom_crc32 = "bbe393db"
+
+[[feature]]
+id = "diorama"
+name = "Diorama (experimental)"
+description = "View the playfield as a tilted-floor diorama (2.5D). The game itself never changes. Highly experimental."
+group = "Display"
+default_enabled = false
+
+# The scene's camera pitch, in degrees: the diorama's tilt. 5 is nearly
+# straight-on, 85 nearly top-down.
+[[option]]
+feature = "diorama"
+id = "pitch"
+label = "Camera pitch (degrees)"
+type = "integer"
+default = 35
+min = 5
+max = 85
+step = 1
+
+# An ACTIVATION plugin registered with nes_mod_register_activation_plugin().
+# It reads the pitch above via nes_mod_option_value(), fills the game
+# profile and arms the present stage; its reset callback stands the
+# view down and the picture reverts to whatever the stack beneath it
+# produced.
+[[plugin]]
+feature = "diorama"
+id = "crystalis.diorama"

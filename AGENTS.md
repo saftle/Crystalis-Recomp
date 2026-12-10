@@ -43,6 +43,10 @@ NVRAM at `$6000-$7FFF` (all header-derived; payload CRC32 `BBE393DB`).
   picture from the background capture plus every live OAM sprite, no
   8-per-scanline limit. Presentation only (docs/verification.md has the
   measured scope and its honest limit).
+- **`src/crys_diorama.c`**: diorama (2.5D) — the playfield re-presented
+  as a tilted-floor scene through the engine voxel renderer; the
+  bottom status band is restored after the render. Experimental,
+  presentation only.
 - **Engine**: submodule pinned at pristine `2cd4149` carrying exactly four
   additive patches, `001-frame-state-capture`,
   `002-game-default-audio-synthesis`,

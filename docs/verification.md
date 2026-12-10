@@ -292,6 +292,31 @@ capture at present time; it writes no guest state and needs no hooks.
    has since hidden (a constant 207 px figure on the town-entry
    frames where the live-OAM redraw diffs 0).
 
+## Verifying the diorama
+
+Experimental v0 profile (`src/crys_diorama.c`): flat floor, scene
+samples rows 0–191, bottom status band restored after the render,
+page-clear visibility only.
+
+1. **Guest untouched**: `--frame-log` over `crys_playthrough`
+   byte-identical to the unmodded baseline with the feature on.
+2. **Status band intact**: presented rows 192–239 are pixel-identical
+   to stock on every one of the 2,895 frames (the band is snapshotted
+   from the input and restored full-width after the scene); the
+   playfield above it differs (that is the scene).
+3. **Stand-down frames are the stock picture**: frames with no
+   visible OAM (boot logo, transitions) diff 0 against stock.
+4. **Wide interplay**: on the 21:9 canvas the scene samples the
+   native block and paints full-width; the bottom band restore
+   covers the status bar's margins too. Measure with
+   `--present-out --present-every 1` only.
+5. **Known v0 limits, measured not hidden**: title/story screens are
+   not excluded (no clean discriminator exists on this cart —
+   `$6C==1` is a real overworld location, interiors sit at scroll 0;
+   both were tried by measurement and rejected); culled objects have
+   no card (no presented-list source on this game); the floor is
+   flat. Play it before trusting any of it.
+
 ## Verifying the audio default (band-limited synthesis)
 
 Presentation of the audio stream only; the guest must not move.

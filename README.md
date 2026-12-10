@@ -16,7 +16,7 @@ You bring the ROM. Nothing from the cartridge ships here.
 | **Runs** | boots, plays the intro, reaches the `CRYSTALIS` title screen and its `START / CONTINUE` menu by frame 2500; complete routes through dungeon, town, shop, save, death and restart |
 | **Timing** | ~29,780 cycles/frame against an NTSC model value of 29,780.5 |
 | **Verified against** | MesenCE 2.2.1 — a 60-frame boot (CIRAM and OAM byte-exact) **and** two played sessions (2,895 and 14,434 frames; picture median 15 px over 1,085 gameplay frames). Byte state diverges progressively in both — every class understood, none visible. See [Verification](#verification) |
-| **Mods** | six, all off by default — an overscan crop (248×222) and widescreen (16:9 / 21:9 / 32:9) with the map in the side margins, decoded from ROM ahead of the camera, which are mutually exclusive; plus CRT/composite and pixel-art upscaler filters and a sprite-limit removal that compose with either, and a PPU-overclock timing change |
+| **Mods** | seven, all off by default — an overscan crop (248×222) and widescreen (16:9 / 21:9 / 32:9) with the map in the side margins, decoded from ROM ahead of the camera, which are mutually exclusive; plus CRT/composite and pixel-art upscaler filters and a sprite-limit removal that compose with either, a PPU-overclock timing change, and an experimental diorama view |
 | **Engine patches** | four — `001-frame-state-capture`, an opt-in copy of the frame's own nametables/palette/CHR window (the live accessors return the *next* frame's state at a frame boundary); `002-game-default-audio-synthesis`, which lets this title declare band-limited audio as its default below the player's saved choice; `003-controller-clock-during-extra-scanlines`, which keeps the pad clocked while a PPU overclock's added lines freeze the audio clock; and `004-menu-item-capacity`, which raises the runtime menu's row array so a per-entry cheat menu cannot silently crowd out Quit/Save states. All strictly additive and upstreamable as-is; see [`patches/active-patches.md`](patches/active-patches.md) |
 | **Open bugs** | none known in gameplay — caveats are the verification bound above and plan items 6b/8 (an engine accessor bug that does not affect the shipped features, and the unmeasured anchor horizon) |
 
@@ -138,6 +138,7 @@ off, the build is byte-identical to the unmodded game.
 | **Cheats** | RetroArch `.cht` files (132 entries shipped, all off — one in-game menu row each): freezes, conditional writes, Game Genie / Pro Action Replay spellings. This one writes guest RAM on purpose; off is byte-identical to stock |
 | **Replays** | Record a session to a self-contained `.crysdemo` (anchor save state + input schedule + mod config) and replay it later from the same point: in-game menu, `--demo-record/--demo-play/--demo-list`, or TCP `demo` commands |
 | **Remove sprite limit** | Draws every OAM sprite with no 8-per-scanline hardware limit (91 frames of the recorded route exceed it). Presentation only. The game's own OAM-cursor wrap (29 saturated frames) is not recovered — those parts never reach OAM |
+| **Diorama (experimental)** | The playfield as a tilted-floor 2.5D scene through the engine's voxel renderer; the status bar stays flat. Highly experimental, flat floor only |
 
 ## What this recomp adds
 
@@ -190,6 +191,20 @@ those cannot be recovered from OAM and are **not** claimed here
 the sister project's cursor-pinning capture, whose presented-list
 model does not fit this game's per-frame OAM rebuild: measured
 directly, it ghosts sprites the game has since hidden.
+
+### Diorama (experimental)
+
+*Mods screen → Display (`crystalis.diorama`, `--diorama 1`, pitch option)*
+
+> **Highly experimental — not recommended for normal play.** A proof of
+> concept ported from the sister project's diorama: the playfield
+> (rows 0–191) tilts like a tabletop model through the engine's voxel
+> renderer, sprites stand as cards on it, and the status bar below
+> stays flat and pixel-identical (measured over the whole recorded
+> route). The floor is flat (no relief), objects the game culled have
+> no card, and title/story screens are not excluded at v0 (no clean
+> discriminator measured — see `docs/verification.md`). Presentation
+> only: `--frame-log` byte-identical with it on.
 
 ### PPU overclocking
 
