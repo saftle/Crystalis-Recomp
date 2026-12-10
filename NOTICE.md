@@ -9,8 +9,11 @@
   [LICENSE.md](LICENSE.md)
 
 Game-specific C lives in `src/crys_host_extras.c` (crop, recorder, trace,
-widescreen activation), `src/crys_ws.c` (the widescreen decode/compositor),
-and `src/crys_recon.c` (a diagnostic rebuild), alongside `CMakeLists.txt`,
+widescreen activation, audio default), `src/crys_ws.c` (the widescreen
+decode/compositor), `src/crys_recon.c` (a diagnostic rebuild), and
+`src/crys_display.c` with `src/crys_crt_filter.c`, `src/crys_epx.c`,
+`src/crys_mmpx.c`, `src/crys_xbr.c` (the picture filters; the last four
+carry the third-party notices below), alongside `CMakeLists.txt`,
 `src/game.toml` and the surrounding scripts — the licence above covers those.
 A `.nesmod` manifest package cannot be licensed separately from the code it
 declares, because it is a pointer, not an implementation.
@@ -37,6 +40,23 @@ Pinned as a submodule at `external/recomp-ui/`, whose own LICENSE and third-part
 attribution (Dear ImGui, stb_\*, tinyfiledialogs — each retaining its own license)
 travel with that checkout. Built from source into `nes_game`. There is no prebuilt
 recomp-ui binary and none is redistributed here.
+
+**CRT/composite filter** (`src/crys_crt_filter.c`, vendored) — the filter
+from NJH-1001's fork of nesrecomp (`runner/src/crt_filter.c` at `a546dfe`,
+where the RCRness CRT presentation lives), modified in one place (the
+replication scale is a parameter). That fork is PolyForm Noncommercial
+1.0.0, the same licence as this project.
+
+**MMPX scaler** (`src/crys_mmpx.c`) — Morgan McGuire and Mara Gagiu's
+"MMPX Style-Preserving Pixel Art Magnification" (JCGT 10(2), 2021),
+transcribed from the authors' MIT-licensed C reference; the MIT notice
+travels in the source file.
+
+**xBR scalers** (`src/crys_xbr.c`) — Hyllian's xBR level-2/level-3 shaders
+from `libretro/glsl-shaders`, ported to CPU C. MIT-licensed; the notice
+travels in the source file. (xBRZ implementations are GPL and are not used;
+EPX in `crys_epx.c` is implemented here from the published Scale3x rule
+table for the same reason.)
 
 **MesenCE**, the verification oracle
 

@@ -24,6 +24,10 @@ NVRAM at `$6000-$7FFF` (all header-derived; payload CRC32 `BBE393DB`).
 - **`src/crys_recon.c`**: frame-capture playfield rebuild, retained as a
   diagnostic (the SDB-style reconstruction; shipped margins decode the
   location instead — see `docs/widescreen.md`).
+- **`src/crys_display.c`** (+ `crys_crt_filter.c`, `crys_epx.c`,
+  `crys_mmpx.c`, `crys_xbr.c`): picture filters — CRT/composite and the
+  pixel-art upscaler, the last present stage over crop/widescreen output.
+  Presentation only.
 - **Engine**: submodule pinned at pristine `2cd4149` carrying exactly two
   additive patches, `001-frame-state-capture` and
   `002-game-default-audio-synthesis` (applied by `setup.sh`).

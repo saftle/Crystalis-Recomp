@@ -1,0 +1,62 @@
+# crystalis.crt - present the picture through a CRT/composite filter.
+#
+# WHAT IT IS. A JVC-style phosphor mask over the picture, mild composite
+# bleed (red and blue bleed sideways, green stays sharper), warm halation
+# from bright neighbours, soft rounded pixel envelopes and a light bloom.
+# Presentation only; the guest is untouched (frame log byte-identical).
+#
+# The filter is the one RCRness uses, ported from NJH-1001's fork of
+# nesrecomp (see NOTICE.md for provenance; that fork is PolyForm
+# Noncommercial, the same licence this project uses). Upstream nesrecomp
+# has no CRT filter, and the fork's copy lives in the legacy
+# function-level runner, so it is vendored here (src/crys_crt_filter.c,
+# one modification: the replication scale is a parameter, so the mask
+# can be drawn 1:1 over a picture the pixel-art upscaler already scaled)
+# and driven from src/crys_display.c.
+#
+# IT CHANGES THE SIZE OF THE PICTURE: alone, the filter draws the mask
+# at three times the picture's size (768x720 from the stock 256x240,
+# 744x666 from the 248x222 crop), so set the window's scale to 1 (the
+# filter IS the scale) or the window comes out three times too big.
+# Combined with the upscaler it masks that picture at 1:1 instead.
+#
+# This package is DATA ONLY -- a declaration of a feature whose
+# implementation is src/crys_display.c plus the vendored
+# src/crys_crt_filter.c, compiled into nes_game and registered by the
+# stable id below. A .nesmod archive cannot carry native code (see the
+# framework's docs/MOD_PACKAGES.md), so the licence here necessarily
+# matches the licence of the code that does the work; it is not
+# separately licensed.
+
+format_version = 1
+id = "crystalis.crt"
+version = "1.0.0"
+name = "CRT / Composite"
+author = "Crystalis Recomp"
+description = "Presents the picture through a CRT/composite filter: a JVC-style phosphor mask, composite bleed, halation and a light bloom. Presentation only; the game itself never changes."
+license = "PolyForm-Noncommercial-1.0.0"
+resolver = "declarative"
+save_compatibility = "shared"
+
+# Lowercase CRC-32 of the cartridge payload after the iNES header.
+[[target]]
+game_id = "crystalis"
+rom_crc32 = "bbe393db"
+
+[[feature]]
+id = "crt"
+name = "CRT / Composite"
+description = "Draw the picture through a CRT/composite filter. The game itself never changes."
+group = "Display"
+# Off by default: a player who wants hardware parity must be able to leave
+# it off without hunting for the setting. Not in the display-mode
+# exclusive group: the filters compose with the crop and widescreen
+# (they run on whatever picture those present), they do not replace them.
+default_enabled = false
+
+# An ACTIVATION plugin registered with nes_mod_register_activation_plugin().
+# It arms the filter; the reset callback stands it down and the picture
+# reverts to whatever the stack beneath it produced.
+[[plugin]]
+feature = "crt"
+id = "crystalis.crt"

@@ -129,6 +129,29 @@ Full gates in [`widescreen.md`](widescreen.md) §23.8; the standing checks:
 5. Measure with `--present-out --present-every 1` only. At any other
    stride the compositor is skipped and counts are meaningless.
 
+## Verifying the picture filters (CRT + upscaler)
+
+Presentation only, last stage of the present chain, over whatever the
+crop or widescreen presented.
+
+1. **Guest untouched**: `--frame-log` byte-identical to the unmodded
+   baseline with each of CRT-only, scaler-only (each algorithm) and both
+   on — measured over the 2,895-frame playthrough (both on) and boot60
+   (each algorithm). `--screenshot` never sees them; `--present-out` does.
+2. **Sizes are the filter's arithmetic, on this cart's pictures**:
+   stock CRT 768×720, crop CRT 744×666, stock EPX 768×720, stock MMPX
+   512×480, stock xBR3@4× 1024×960, crop EPX+CRT 744×666 (scaler's
+   factor only — the mask composes at 1:1), wide 21:9 xBR2 1554×666.
+   Measure with `--present-out --present-every 1`; a stride above 1
+   skips presenting and measures nothing.
+3. **Catalog path**: a `state.toml` enabling `crt`/`upscaler` (with
+   `[feature.values]` directly beneath the feature it belongs to) arms
+   the same stages without CLI flags; an unknown `--upscaler` value
+   refuses with exit 2.
+4. **Window scale**: with either filter on, the window's own scale must
+   be 1 — the filter sizes the window, and its scale multiplies again.
+   The stage prints this when a feature arms; it cannot read the scale.
+
 ## Verifying the audio default (band-limited synthesis)
 
 Presentation of the audio stream only; the guest must not move.

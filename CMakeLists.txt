@@ -56,11 +56,33 @@ nesrecomp_add_cycle_game(nes_game
     HOST_EXTRAS "${CMAKE_CURRENT_LIST_DIR}/src/crys_host_extras.c"
                 "${CMAKE_CURRENT_LIST_DIR}/src/crys_ws.c"
                 "${CMAKE_CURRENT_LIST_DIR}/src/crys_recon.c"
+                "${CMAKE_CURRENT_LIST_DIR}/src/crys_display.c"
+                "${CMAKE_CURRENT_LIST_DIR}/src/crys_crt_filter.c"
+                "${CMAKE_CURRENT_LIST_DIR}/src/crys_epx.c"
+                "${CMAKE_CURRENT_LIST_DIR}/src/crys_mmpx.c"
+                "${CMAKE_CURRENT_LIST_DIR}/src/crys_xbr.c"
     ${options})
 
-# The mod catalog lives beside the executable. Two packages ship
-# (crystalis.overscan-crop and crystalis.widescreen; both off by default),
-# so the copy preloads them on a fresh build with nothing else to do.
+# The picture filters are hot: the CRT filter runs over nine output pixels
+# for every picture pixel, the scalers over four to sixteen, on every
+# presented frame. Compiling those four files at -O3 is worth about a
+# third of their running time over the default and does not reorder
+# floating-point work, so the pictures are byte-identical either way
+# (the sister project's measurement; its research section 38).
+if(NOT MSVC)
+    set_source_files_properties(
+        "${CMAKE_CURRENT_LIST_DIR}/src/crys_crt_filter.c"
+        "${CMAKE_CURRENT_LIST_DIR}/src/crys_epx.c"
+        "${CMAKE_CURRENT_LIST_DIR}/src/crys_mmpx.c"
+        "${CMAKE_CURRENT_LIST_DIR}/src/crys_xbr.c"
+        PROPERTIES COMPILE_OPTIONS "-O3")
+endif()
+
+# The mod catalog lives beside the executable. Four packages ship
+# (crystalis.overscan-crop and crystalis.widescreen, mutually exclusive;
+# crystalis.crt and crystalis.upscaler, which compose with either), all
+# off by default, so the copy preloads them on a fresh build with nothing
+# else to do.
 #
 # Note that copy_directory only ADDS: a package deleted from mods/ still lingers
 # in an existing build tree until you remove build-cycle/mods/packages/<id>/ by

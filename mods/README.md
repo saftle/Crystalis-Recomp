@@ -1,6 +1,7 @@
 # Mod packages
 
-**Two ship: `crystalis.overscan-crop` and `crystalis.widescreen`.** The crop presents the game's own **248×222**
+**Four ship: `crystalis.overscan-crop`, `crystalis.widescreen`,
+`crystalis.crt` and `crystalis.upscaler`.** The crop presents the game's own **248×222**
 rectangle of the 256×240 picture instead of all of it — which is what an
 emulator's overscan removal does, and what a video of this game in one shows. It
 is off by default, and the rectangle is derived from the box the game draws
@@ -31,6 +32,18 @@ The geometry note still holds and the wide feature honours it: it is built on th
 **248×222** rectangle above rather than on the raw 256×240, because
 those eight left columns, four top rows and fourteen bottom rows would otherwise sit
 at the outer edge of a wider frame — the exact artefact this crop removes.
+
+The two picture filters are a different kind of thing: they do not present a
+different rectangle, they re-present whatever picture the crop or the wide
+canvas produced, as the last stage of the present chain. `crystalis.crt`
+draws a JVC-style phosphor mask with composite bleed and halation, at 3×
+alone and 1:1 over an upscaler's picture; `crystalis.upscaler` scales with
+EPX (3×), MMPX (2×) or xBR level 2/3 (2×–4×). They compose with each other
+and with both display modes — they are deliberately not in the
+`display-mode` exclusive group — and because they change the picture's
+size, the window scale must be 1 with either on (the filter *is* the
+scale). Both off by default; headless: `--crt 1`, `--upscaler KIND`,
+`--upscaler-scale N`.
 
 A package is a **declaration**, not code. A `.nesmod` archive may not carry
 native code, so it names features whose implementation is statically linked into

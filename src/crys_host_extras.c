@@ -169,6 +169,11 @@
  *                    Presentation of the audio stream only; the guest's
  *                    APU state and timing are untouched.
  *
+ *   picture filters  the CRT/composite filter and the pixel-art upscaler
+ *                    (src/crys_display.c and friends), the last stage of
+ *                    the present chain, over whatever the crop or
+ *                    widescreen presented. Presentation only.
+ *
  *   All three run with no mod enabled, so they are always available.
  */
 
@@ -179,6 +184,7 @@
 #include "cyc_render.h"
 #include "cyc_video.h"
 
+#include "crys_display.h"
 #include "crys_recon.h"
 #include "crys_ws.h"
 
@@ -414,7 +420,7 @@ static void crys_crop_apply(int l, int t, int r, int b)
 
 static uint32_t s_crop_buf[CYC_VIDEO_MAX_WIDTH * CRYS_PIC_H];
 
-static const uint32_t *crys_present(void *ctx, int *width, int *height)
+static const uint32_t *crys_present_base(void *ctx, int *width, int *height)
 {
     (void)ctx;
     /* THE ENGINE'S PICTURE, ALWAYS. This is the only place the widescreen
@@ -490,6 +496,17 @@ static const uint32_t *crys_present(void *ctx, int *width, int *height)
     *width = cw;
     *height = ch;
     return s_crop_buf;
+}
+
+/* The window's actual present call: the game's own stack first (the crop
+ * and widescreen's canvas, above), then the picture filters (CRT/composite
+ * and the pixel-art upscaler, src/crys_display.c) when their features are
+ * on. Each stage returns its input unchanged whenever it declines, so
+ * with both filter features off this is exactly crys_present_base. */
+static const uint32_t *crys_present(void *ctx, int *width, int *height)
+{
+    const uint32_t *p = crys_present_base(ctx, width, height);
+    return crys_display_present(p, width, height);
 }
 
 /* ------------------------------------------------------------------ *
@@ -1268,6 +1285,7 @@ static void crys_frame_begin(void *ctx)
 __attribute__((destructor)) static void crys_report(void)
 {
     crys_rec_close();
+    crys_display_report();
     if (s_recon_frames)
         fprintf(stderr, "crys: the reconstruction over %ld frames: %ld of %ld pixels "
                         "differ (%.3f%%)\n", s_recon_frames, s_recon_bad, s_recon_n,
@@ -1642,6 +1660,9 @@ static bool crys_crop_parse(const char *value)
 static const CycHostOption CRYS_OPTIONS[] = {
     { "--record-input", true, "record the played session to FILE as a replayable --input vector" },
     { "--crop", true, "overscan crop as L:T:R:B pixels, \"game\" for this cartridge's, or \"off\"" },
+    { "--crt", true, "present the picture through a CRT/composite filter (0/1; default follows the launcher)" },
+    { "--upscaler", true, "scale the picture: epx, mmpx, xbr2, xbr3, or off (default follows the launcher)" },
+    { "--upscaler-scale", true, "the upscaler's factor: 2, 3 or 4 (xBR honours it; EPX is 3x and MMPX 2x only)" },
 };
 
 static bool crys_option(void *ctx, const char *name, const char *value)
@@ -1664,6 +1685,14 @@ static bool crys_option(void *ctx, const char *name, const char *value)
                 CRYS_PIC_W - s_crop_l - s_crop_r,
                 CRYS_PIC_H - s_crop_t - s_crop_b);
         return true;
+    }
+    {
+        /* The picture filters are a separate translation unit
+         * (src/crys_display.c); -1 means "not ours". They run after the
+         * mods activate, so a command-line value beats the launcher's
+         * saved selection. */
+        int rc = crys_display_option(name, value);
+        if (rc >= 0) return rc != 0;
     }
     return false;
 }
@@ -1713,6 +1742,8 @@ static void crys_crop_enable(void)
 static void crys_power_on(void *ctx)
 {
     (void)ctx;
+    const char *t = getenv("CRYS_TRACE");
+    crys_display_set_trace(t && t[0] == '1');
     const char *synth = getenv("CRYS_AUDIO_SYNTH");
     cyc_set_audio_synthesis(synth &&
                             (!strcmp(synth, "legacy") ||
@@ -1756,6 +1787,10 @@ static void register_crys_mods(void)
     nes_mod_register_activation_plugin(CRYS_PKG, crys_crop_enable);
     nes_mod_register_reset_callback(crys_ws_disable);
     nes_mod_register_activation_plugin(CRYS_WS_PKG, crys_ws_enable);
+    nes_mod_register_reset_callback(crys_display_disable_crt);
+    nes_mod_register_activation_plugin("crystalis.crt", crys_display_enable_crt);
+    nes_mod_register_reset_callback(crys_display_disable_scaler);
+    nes_mod_register_activation_plugin("crystalis.upscaler", crys_display_enable_scaler);
     crys_ws_register_sprite_hooks();
 
 }

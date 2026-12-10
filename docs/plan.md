@@ -90,7 +90,10 @@
     Step 1 done: patch 002 applied, frame-log/hash-out identical to this
     baseline in both synthesis modes, WAVs differ by exactly the 31-sample
     lookahead, windowed seeding verified both ways (see
-    `patches/active-patches.md`).
+    `patches/active-patches.md`). Step 2 done: CRT + upscaler picture
+    filters (`src/crys_display.c` and friends), frame-log identical in
+    every on/off combination, presented sizes measured on stock/crop/
+    wide pictures (see `docs/verification.md`).
 
 ## Completed items
 
