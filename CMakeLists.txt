@@ -58,9 +58,9 @@ nesrecomp_add_cycle_game(nes_game
                 "${CMAKE_CURRENT_LIST_DIR}/src/crys_recon.c"
     ${options})
 
-# The mod catalog lives beside the executable. It is currently empty -- no mod
-# ships for this cart (docs/research.md section 3) -- but the copy stays, so the
-# first package is preloaded on a fresh build with nothing else to do.
+# The mod catalog lives beside the executable. Two packages ship
+# (crystalis.overscan-crop and crystalis.widescreen; both off by default),
+# so the copy preloads them on a fresh build with nothing else to do.
 #
 # Note that copy_directory only ADDS: a package deleted from mods/ still lingers
 # in an existing build tree until you remove build-cycle/mods/packages/<id>/ by

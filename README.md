@@ -13,11 +13,12 @@ You bring the ROM. Nothing from the cartridge ships here.
 
 | | |
 |---|---|
-| **Runs** | boots, plays the intro, reaches the `CRYSTALIS` title screen and its `START / CONTINUE` menu by frame 2500 |
+| **Runs** | boots, plays the intro, reaches the `CRYSTALIS` title screen and its `START / CONTINUE` menu by frame 2500; complete routes through dungeon, town, shop, save, death and restart |
 | **Timing** | ~29,780 cycles/frame against an NTSC model value of 29,780.5 |
-| **Verified against** | MesenCE 2.2.1 — a 60-frame boot (CIRAM and OAM byte-exact) **and** a full 2,895-frame played session through a dungeon to the town |
-| **Mods** | two, both off by default — an overscan crop and a widescreen feature (16:9 / 21:9 / 32:9) with the map in the side margins |
-| **Engine patches** | one, strictly additive and upstreamable as-is |
+| **Verified against** | MesenCE 2.2.1 — a 60-frame boot (CIRAM and OAM byte-exact) **and** two played sessions (2,895 and 14,434 frames; picture median 15 px over 1,085 gameplay frames). Byte state diverges progressively in both — every class understood, none visible. See [Verification](#verification) |
+| **Mods** | two, both off by default and mutually exclusive — an overscan crop (248×222) and widescreen (16:9 / 21:9 / 32:9) with the map in the side margins, decoded from ROM ahead of the camera |
+| **Engine patches** | one — `001-frame-state-capture`, an opt-in copy of the frame's own nametables/palette/CHR window (the live accessors return the *next* frame's state at a frame boundary). Strictly additive (77 insertions, inert when off) and upstreamable as-is; see [`patches/active-patches.md`](patches/active-patches.md) |
+| **Open bugs** | none known in gameplay — caveats are the verification bound above and plan items 6b/8 (an engine accessor bug that does not affect the shipped features, and the unmeasured anchor horizon) |
 
 Built with [NESRecomp](https://github.com/mstan/nesrecomp) by Matthew Stanley.
 Framework questions belong upstream; game-specific issues belong here.
@@ -27,6 +28,25 @@ Framework questions belong upstream; game-specific issues belong here.
 > [Legal and project notices](#legal-and-project-notices). No game content is
 > included; you supply your own legally obtained ROM. Built with substantial AI
 > assistance — see the [AI disclosure](#ai-disclosure).
+
+## Table of Contents
+
+- [Features](#features)
+- [Quick start](#quick-start)
+- [What this recomp adds](#what-this-recomp-adds)
+  - [Overscan crop](#overscan-crop)
+  - [Widescreen](#widescreen)
+  - [Recording a playthrough](#recording-a-playthrough)
+- [Controls](#controls)
+- [What is and is not finished](#what-is-and-is-not-finished)
+- [How it works](#how-it-works)
+- [Headless and scripted runs](#headless-and-scripted-runs)
+- [Verification](#verification)
+- [Recording, in detail](#recording-in-detail)
+- [ROM specifications](#rom-specifications)
+- [References](#references)
+- [Legal and project notices](#legal-and-project-notices)
+- [License](#license)
 
 ---
 
@@ -65,7 +85,7 @@ launcher's UI. That is not a hang.
 - **Just playing** — you are done. `./build_and_run.sh`.
 - **Building on it** — [Repository layout](#repository-layout) ·
   [headless and scripted runs](#headless-and-scripted-runs) ·
-  [verification](#verification) · **[AGENTS.md](AGENTS.md)**, which is the
+  [Verification](#verification) · **[AGENTS.md](AGENTS.md)**, which is the
   operating manual for coding agents on this repo.
 - **Curious how a recomp works** — [This is a recompiler, not an emulator](#this-is-a-recompiler-not-an-emulator).
 - **Ambitious** — [`docs/plan.md`](docs/plan.md), which says plainly what is not
@@ -100,57 +120,143 @@ To build the window without the launcher and in-game menu at all:
 NESRECOMP_RECOMP_UI=OFF ./build_and_run.sh
 ```
 
+## Features
+
+All enhancements below are **optional and off by default**. With everything
+off, the build is byte-identical to the unmodded game.
+
+| Feature | What it does |
+|---|---|
+| **Overscan crop** | Presents the game's own 248×222 rectangle (left 8, top 4, right 0, bottom 14) instead of all 256×240 |
+| **Widescreen** | 16:9 / 21:9 / 32:9 (394 / 518 / 790) — margins show the decoded location at the absolute camera, ahead included, plus margin sprites the game culled |
+| **Playthrough recorder** | `tools/play_record.sh` records what the guest read, plus a save state pinning the machine (RNG included) |
+| **Scroll diagnostic** | `CRYS_TRACE=1/2/3` — scroll summary / per-frame CSV / per-scanline, the measurements behind the world-extent answer |
+
+## What this recomp adds
+
+Two mods, both in the launcher's **Mods** screen, both **off by default** and
+mutually exclusive. With both off, the build is the unmodded game. Neither
+touches guest state: `--frame-log` is byte-identical with either on. Each
+section below says exactly what it costs the guest: **nothing, for both** —
+proven by the byte-identical frame logs, not asserted.
+
+### Overscan crop
+
+*Mods screen → Display (`crystalis.overscan-crop`, feature `crop-overscan`)*
+
+Presents the game's own **248×222** rectangle instead of all 256×240 — what an
+emulator's overscan removal does. The rectangle is asymmetric because the
+right margin does not exist: the game's status-bar box closes on the last
+column (left 8, top 4, right 0, bottom 14, measured off the box the game
+draws inside — not off a generic symmetric setting, which removes 57.4%
+drawn art here). No options: the rectangle is a property of the cartridge.
+`--crop game|L:T:R:B|off` overrides it headlessly.
+
+### Widescreen
+
+*Mods screen → Display (`crystalis.widescreen`, feature `widescreen`)*
+
+Presents **16:9 / 21:9 / 32:9** (394 / 518 / 790 columns, computed from the
+cropped 222 rows) with more of the map in the side margins. A location is a
+grid of 256×240 screens wider/taller than one screen; the host decodes the
+current location from ROM (metatile screens through the tileset tables, with
+the game's flag-alternative substitution) and renders it at the camera's
+absolute position — **ahead of the camera included**. Outside the location
+rectangle is solid black: the clip is the fallback, and 1×1 locations need
+no special case. Margin sprites are captured read-only before the game's
+own cull (and synthesised for objects never yet emitted), so actors remain
+whole across the seams.
+
+Options: `aspect` (`stock` = crop only, `16:9`, `21:9`, `32:9`) and
+`redraw_edges` (on by default: repaint the flickering entering-edge columns
+from the decode). The centre of a wide frame is pixel-for-pixel the
+unmodded game in steady state; during pans it differs only in
+gate-flagged streamer-late columns. Headless override: `CRYS_WIDE`,
+`CRYS_REDRAW_EDGES`.
+
+**The honest limits.** Outside the location rectangle the margin is solid
+black — at 21:9/32:9 in a small location that is most of the margin, and it
+is deliberate: padding-screen art there would be invented picture.
+Extended-flag (shop) locations and the Dyna screen are declined outright.
+Margin art renders from the build-time CHR cache, so CHR-cycled animation
+(water, torches) holds the phase captured at decode time in the margins
+while the centre stays live. During pans the centre differs from stock
+only in gate-flagged streamer-late columns; in steady state it is
+pixel-identical (0 differing pixels over 300 stationary frames, measured).
+
+**What it costs: nothing.** Presentation only, and proven: frame log
+byte-identical feature on/off (hooks included), centre pixel-exact vs the
+stock crop at checked frames, gate 846/846 ok on settled town frames
+(typical 8/768 bad cells). Measurements and the thirteen live-capture
+corrections behind them: [`docs/widescreen.md`](docs/widescreen.md) §23.8.
+
+This was answered wrongly three times here before the game's own writes
+and the public disassemblies settled it — the rule that catches all three
+is in [`docs/widescreen.md`](docs/widescreen.md): *a camera or scroll
+range is a statement about the window, never about the map.*
+
+### Recording a playthrough
+
+`tools/play_record.sh <name>` plays in a window and records what the guest
+actually read (`--record-input`), plus a save state so the capture pins the
+machine (RNG included) and a replay can be *checked*, not hoped to match.
+Mod selection is generated per run (`CRYS_MODS`; unset = stock). See
+[Recording a playthrough](#recording-a-playthrough).
+
 ## What is and is not finished
 
-**Works:** boot, the full intro sequence, and the title screen with a readable
-`START / CONTINUE` menu, all rendered by the recompiled build against cycle
-accurate hardware timing.
+**Works:** boot, intro, title menu, naming, dungeon, overworld, town, shop,
+save, death and restart — all reached by recorded playthroughs and compared
+against MesenCE frame by frame.
 
 **Not done, in order of how much it matters:**
 
-- **Verification covers two playthroughs, and its state is not byte-exact over
-  them.** The gate **passes**: over 2,895 recorded frames the two sides look
-  identical and CIRAM stays within 16 bytes on 97.7% of frames; a second,
-  14,434-frame route (shop, save, death, restart) agrees to a median of 15
-  differing pixels over 1,085 gameplay frames. The documented RNG risk did **not**
-  materialise. But the byte state does diverge progressively from frame ~215 —
-  every class of it is understood and none of it is visible, which is not the
-  same as correct ([`docs/research.md` §6.5](docs/research.md)).
-- **Input reaches the guest, by measurement rather than by inspection.** Two
-  recorded sessions, reaching the title menu, naming, a dungeon, a shop, a save,
-  a death and a reload ([`docs/research.md` §6](docs/research.md)).
-- **100% native coverage, and that is barely a speed result.** Seeds took it from
-  5.9% to 100% — worth 4.9%, because the PPU is the bottleneck and always was.
-  What they really bought is *hookability*: a mod hook only exists in recompiled
-  code, so at 5.9% no mod could be written against this ROM at all.
-  Seeding from a boot is not enough — boot-only roots and the playthrough's
-  overlapped by exactly one address.
-  [`docs/research.md` §3](docs/research.md).
-- **Two display mods ship, and one of them is a wide canvas.** The
-  `crystalis.overscan-crop` package presents the game's own 248×222 rectangle of
-  the picture instead of all 256×240 — what an emulator's overscan removal does.
-  The rectangle is asymmetric because the right margin does not exist: the game's
-  box closes on the last column. The `crystalis.widescreen` package presents
-  16:9 / 21:9 / 32:9 instead, with the map in the side margins.
-
-  **The map in the margins is the location itself, decoded from ROM** at the
-  camera's absolute position — ahead of the camera included — and the centre
-  of a wide frame is pixel-for-pixel the unmodded game. A location is a grid
-  of 256×240 screens; the game streams it through the 32-column nametable as
-  the camera walks, and the wide canvas simply shows the neighbouring screens
-  the window is not holding ([`docs/research.md` §23](docs/research.md)).
-
-  **That question was answered wrongly three times here**, and the corrections
-  are worth reading, because they are all the same mistake: a camera or scroll
-  range is a statement about the **window**, never about the **map**. It was
-  ruled out on a boot (which does not pan), un-ruled-out on a camera range (which
-  states nothing about the map), and ruled out again from a walk whose camera
-  stood still. The rule, the measurements and all three corrections are in
-  [`docs/research.md` §18–§20](docs/research.md).
+- **Byte state is not byte-exact over long sessions.** The picture agrees
+  (median 15 px over 1,085 gameplay frames; shop/equipment identical), but
+  byte state diverges progressively from ~frame 215 — every class a counter
+  sampled a fraction of a cycle apart, amplified by sprite bookkeeping at
+  ~1980, none of it visible. On a game this timing-sensitive (a one-frame
+  input delay is visible from frame 320 in MesenCE against itself) no two
+  independent implementations would be byte-exact over thousands of frames.
+  "Renders correctly" is supported; "state is byte-exact" is not
+  ([`docs/research.md` §6.5](docs/research.md)).
+- **A third co-simulated route** (boss, ending) has not been run; the seed
+  file does not cover those areas yet (plan item 0). Third-party TASes do
+  not replay here (different ROM dump + power-on RAM neither side can
+  express; research §11–§12) — deferred, deliberately.
+- **100% native coverage is a hookability result, not speed.** Seeds took
+  execution from 5.9% to 100% native for 4.9% (the LLE PPU is the
+  bottleneck). What they buy is that a `[[mod_function_hook]]` site only
+  exists in recompiled code — at 5.9% no mod could be written at all.
+  Seeding from a boot is not enough: boot-only roots and a playthrough's
+  overlapped by exactly one address (research §3).
 
 ---
 
 # How it works
+
+<details>
+<summary><b>Developer docs — how it works (click to expand)</b></summary>
+
+## Developer docs
+
+**[AGENTS.md](AGENTS.md)** — the operating manual for coding agents: rules,
+commands, hard constraints, and pointers. Start here before touching anything.
+
+**[docs/research.md](docs/research.md)** — the measurement record (§1–§19):
+ROM specs and the header-bit trap, first run, native coverage, display mods,
+co-simulation, played sessions, battery saves, sprites, the MMC3 IRQ split,
+`--ram-init` dependence, published TASes, save-state anchors, and the town
+walks that settled the world-extent question.
+
+**[docs/widescreen.md](docs/widescreen.md)** — the widescreen record: the
+shipped §23 decode design and verification, preceded by the superseded
+strip/count design (§20), design history (§21), and the RCRness model (§22).
+
+**[docs/plan.md](docs/plan.md)** — open items only, with what would close
+each. **[docs/verification.md](docs/verification.md)** — the gate manual.
+**[docs/known-issues.md](docs/known-issues.md)** — pitfalls.
+**[docs/mesen-lua-api.md](docs/mesen-lua-api.md)** — oracle Lua reference.
 
 ## This is a recompiler, not an emulator
 
@@ -165,7 +271,8 @@ is for eyeballing only and state bytes decide.
 
 **The game's own behaviour is available to be read.** RAM the guest wrote is the
 guest's, and any future mod would be built by hooking the game at its own
-decisions rather than by watching pixels go by.
+decisions rather than by watching pixels go by. Widescreen reads placements
+the game computed and discarded (off-screen sprites), the same principle.
 
 The cost is that recompilation is one-way. The toolchain goes ROM → C and there is
 no C → ROM path. Which is also why this repository contains **no ROM and no assets
@@ -176,24 +283,25 @@ are fine; bulk game bytes are not.
 
 | Path | |
 |---|---|
-| [`src/game.toml`](src/game.toml) | Recompiler config. A window title, the seed-file wiring, the margin-sprite hook sites, and a comment recording why every other key is absent |
+| [`src/game.toml`](src/game.toml) | Recompiler config: window title, seed-file wiring, three margin-sprite hook sites, and a comment recording why every other key is absent |
 | `CMakeLists.txt` | The game project. Wraps the engine's own project file and adds what that file cannot express, which is why the submodule needs no edits |
 | `external/nesrecomp/` | Pinned engine submodule — tracks pristine `origin/master`, with one strictly additive patch applied on top |
 | `external/recomp-ui/` | Pinned launcher and in-game menu |
 | `external/mesence/` | MesenCE, the reference emulator. Fetched at setup, gitignored |
 | `roms/` | Your ROM goes here (gitignored) |
-| `docs/` | [`research.md`](docs/research.md) (the measurements), [`plan.md`](docs/plan.md) (what is open) |
+| `docs/` | [`README.md`](docs/README.md) (index), [`research.md`](docs/research.md) (measurements §1–§19), [`widescreen.md`](docs/widescreen.md) (§§20–23), [`plan.md`](docs/plan.md) (open items), [`verification.md`](docs/verification.md) (gates), [`known-issues.md`](docs/known-issues.md) (pitfalls), [`mesen-lua-api.md`](docs/mesen-lua-api.md) (oracle API) |
 | [`src/crys_host_extras.c`](src/crys_host_extras.c) | Game-specific host code — the overscan crop, the playthrough recorder, the `CRYS_TRACE` scroll diagnostic (summary / per frame / per scanline), and the widescreen feature's activation |
-| [`src/crys_ws.c`](src/crys_ws.c) | The widescreen feature itself — the per-location ROM decode, the absolute camera snapshot, the seam gate |
-| [`src/crys_recon.c`](src/crys_recon.c) | The playfield rebuilt from the frame's own state — the reconstruction retained as a diagnostic (the shipped margins decode the location from ROM instead) |
-| [`mods/packages/`](mods/packages/) | Two packages, both off by default: `crystalis.overscan-crop` (the game's own 248×222 rectangle, measured) and `crystalis.widescreen` (16:9 / 21:9 / 32:9, with the map in the margins) |
-| [`tools/play_record.sh`](tools/play_record.sh) | Plays the game in a window and records the session as a replayable vector **plus a save state**, so the capture pins the machine and a replay can be checked. Mod selection is generated per run (`CRYS_MODS=` stock 4:3, `CRYS_MODS=widescreen` wide canvas) instead of inherited from the last session |
+| [`src/crys_ws.c`](src/crys_ws.c) · [`src/crys_ws.h`](src/crys_ws.h) | The widescreen feature itself — the per-location ROM decode, the absolute camera snapshot, the seam gate, margin-sprite capture/synthesis |
+| [`src/crys_recon.c`](src/crys_recon.c) · [`src/crys_recon.h`](src/crys_recon.h) | The playfield rebuilt from the frame's own state — retained as a diagnostic (the shipped margins decode the location from ROM instead) |
+| [`src/cycle_seeds.txt`](src/cycle_seeds.txt) | 10,307 discovery roots (21 banks) merged from a boot and two playthroughs |
+| `mods/packages/` | Two packages, both off by default: `crystalis.overscan-crop` (the game's own 248×222 rectangle, measured) and `crystalis.widescreen` (16:9 / 21:9 / 32:9, with the map in the margins) |
+| [`tools/play_record.sh`](tools/play_record.sh) | Plays the game in a window and records the session as a replayable vector **plus a save state**, so the capture pins the machine and a replay can be checked. Mod selection is generated per run (`CRYS_MODS=`, empty = stock) instead of inherited from the last session |
 | [`tools/state/`](tools/state/) | Takes that save state out of a running window, and compares a replay against it |
 | `tools/tas/` | The co-simulation harness — `run_tas.py`, `diff_tas.py`, `cycframe.py`, the vector converters |
 | `tools/frame_gen/` | MesenCE frame export and the oracle Lua probes |
 | `tools/compare_frames.py` | Palette-index frame comparison (informational only) |
 | `venv/` | The interpreter for everything in `tools/` — Pillow + numpy |
-| `tas/vectors/` | Recorded input vectors — including `crys_playthrough.input`, the 2,895-frame played session the co-simulation result is reproducible from |
+| `tas/vectors/` | Recorded input vectors — including `crys_playthrough.input` (2,895f) and `crys_playthrough2.input` (14,434f), the sessions the co-simulation results are reproducible from |
 | `build-cycle/` | The build. Gitignored; holds the per-instruction generated C and `nes_game` |
 
 ### Project tree
@@ -203,9 +311,10 @@ Crystalis Recomp/
 ├── roms/                          # your ROM goes here (gitignored)
 ├── src/
 │   ├── game.toml                  # recompiler config: title, seeds, sprite hook sites
+│   ├── cycle_seeds.txt            # 10,307 discovery roots (100% native)
 │   ├── crys_host_extras.c         # crop, recorder, scroll diagnostic, widescreen hookup
-│   ├── crys_ws.c                  # the widescreen feature: the ROM decode and the gate
-│   └── crys_recon.c               # frame-capture playfield rebuild (diagnostic)
+│   ├── crys_ws.c · .h             # widescreen: ROM decode, gate, margin sprites
+│   └── crys_recon.c · .h          # frame-capture playfield rebuild (diagnostic)
 ├── external/
 │   ├── nesrecomp/                 # engine (pinned submodule, one patch on top)
 │   ├── recomp-ui/                 # launcher + in-game menu (pinned submodule)
@@ -213,15 +322,45 @@ Crystalis Recomp/
 ├── mods/packages/                  # crystalis.overscan-crop + crystalis.widescreen
 ├── tools/
 │   ├── play_record.sh             # play in a window, record the session
-│   └── state/                     # save-state anchors: pin the machine, not just the inputs
+│   ├── state/                     # save-state anchors: pin the machine, not just the inputs
+│   ├── tas/ · frame_gen/          # co-simulation harness + MesenCE probes
+│   └── ws_*.py                    # widescreen/present diagnostics
 ├── tas/vectors/                   # recorded input vectors
 ├── build-cycle/                   # the build (gitignored)
 ├── patches/                       # engine patches — one active, one archived
-├── docs/                          # research.md, plan.md
+├── docs/                          # index, research, widescreen, plan, verification, known-issues, mesen-lua-api
 ├── setup.sh · build_and_run.sh · CMakeLists.txt
 ├── AGENTS.md                      # operating manual for coding agents
 └── README.md
 ```
+
+## The three files that matter
+
+**`src/game.toml`** carries the window title, the `cycle_seed_file`, and the
+three margin-sprite hook sites — keyed by `length` + `crc32`, never by
+`bytes`, so no ROM data is committed, and declaring no `id` so they bind by
+address. The subtle part: **a hook site only exists in recompiled code.**
+At the unseeded 5.9% native share a hook compiles, binds, reports a
+callback count, and never fires. `src/cycle_seeds.txt` (10,307 roots from a
+boot + two playthroughs) is what makes the hooked code native — and
+seeded/unseeded frame logs are byte-identical, so the guest cannot tell.
+
+**`src/crys_ws.c`** is the widescreen feature: per-location ROM decode,
+latch snapshot (`$07D8`, never the working copy), seam gate, and the
+margin-sprite capture/synthesis. It reads ROM/RAM and writes nothing to
+the guest; its isolated scopes restore the machine bit-for-bit.
+
+**`src/crys_host_extras.c`** is the host side: crop presentation, the
+`--record-input` recorder, the `CRYS_TRACE` diagnostic, and widescreen
+activation. Nothing in any of the three units writes guest state — that
+boundary is the property the whole design is built around, and the
+frame-log proofs above exist to keep it true.
+
+**`mods/packages/*/*/manifest.toml`** are declarations, not code. A
+`.nesmod` archive may not carry native code, so each package names a
+feature whose implementation is statically linked into `nes_game` and
+selected by a stable id — which is also why a package cannot carry a
+different licence from the code it points at (see [`NOTICE.md`](NOTICE.md)).
 
 ## Headless and scripted runs
 
@@ -234,7 +373,7 @@ Crystalis Recomp/
 | `--frames N` `--input FILE` `--screenshot PATH` | imply headless |
 | `--ram-init zeros` | **pass this on every comparison run.** Pattern RAM otherwise, and two runs are not comparable |
 | `--shot-every N --screenshot PATH` | the machine's native 256×240 frame — **always 256×240, even with the overscan crop on**, because this is the co-simulation path |
-| `--present-out PATH --present-every N` | writes what the **window** would show, crop included — the only path that can ever exercise a presentation mod |
+| `--present-out PATH --present-every N` | writes what the **window** would show, crop and margins included — the only path that can exercise a presentation mod |
 | `--crop WHAT` | `L:T:R:B` pixels, `game` for this cartridge's rectangle, or `off`; overrides the mod selection |
 | `--mods-root DIR` | the mod catalog. **A headless run reads no mods without it**, so a feature enabled in `state.toml` silently stays off |
 | `--frame-log-at mesen --frame-log FILE` | per-frame state snapshots (RAM, CIRAM, palette, OAM, picture indices) for co-simulation |
@@ -244,7 +383,7 @@ Crystalis Recomp/
 | `--pic-tol N` | `diff_tas.py` only: the per-channel RGB tolerance for the picture layer (default 64) |
 | `--record-input FILE` | records the played session to FILE as a replayable `--input` vector |
 | `--load-state FILE` | start from a save state and **continue at the frame it carries**, so `--frames` stays the total |
-| `--save-state N:FILE` | write one **after** frame N ran — the header records N+1, so window frame F is `--save-state F-1` |
+| `--save-state N:FILE` | write one **after** frame N ran — header records N+1 |
 | `--save-file FILE` | headless battery-save persistence. A bare headless run saves nothing |
 | `--align 0-3` | snapshot alignment |
 
@@ -269,51 +408,113 @@ mode=native frames=3000 cycles=89339117 native_cycles=89330766 (100.0%)
 29,780.5`. **If that number is not close to 29,780, the build is not timing
 right** — it is the single cheapest thing to check on any run.
 
+A worked widescreen run — every frame presented (the compositor only runs
+when something presents), wide aspect explicit (headless `fit` would
+resolve to stock 256 and never call the compositor):
+
+```bash
+CRYS_WIDE=21:9 CRYS_TRACE=1 ./build-cycle/nes_game "roms/Crystalis (USA, Europe).nes" \
+  --frames 900 --input tas/vectors/crys_playthrough.input --ram-init zeros \
+  --mods-root build-cycle/mods \
+  --present-out tmp/wide/on_%05d.png --present-every 1
+```
+
 Two gotchas that cost time here:
 
 - **`--screenshot` writes the literal path *and* an indexed variant** when the
-  path contains no `%` directive. `--screenshot tmp/x/shot.png` produces
-  `shot.png` **and** `shot.png_02500.png`. Use an explicit `%05d` pattern and
-  expect the stray literal file alongside it.
-- **`--present-every N` is a present interval, not a screenshot density knob.** It
-  decides how often the frame is presented at all, and the compositor only runs
-  when something presents. Every "drawn"/"composed" figure is a stride-1 figure; a
-  figure taken at another stride is not a regression, it is meaningless.
+  path contains no `%` directive. Use an explicit `%05d` pattern.
+- **`--present-every N` is a present interval, not a screenshot density knob.**
+  Every "drawn"/"composed" figure is a stride-1 figure; a figure taken at
+  another stride is meaningless.
+
+## Verification
+
+Three layers, all comparing state rather than pixels (full manual:
+[`docs/verification.md`](docs/verification.md)):
+
+- **Co-simulation vs MesenCE** — 60-frame boot byte-exact (CIRAM/OAM), plus
+  two played sessions agreeing on the picture (median 15 px / 1,085 frames)
+  while byte state diverges understoodly from ~f215. The two sides label
+  frames one apart and picture/state need different shifts; `diff_tas.py`
+  measures both every run.
+- **Presentation proofs** — crop and widescreen frame logs byte-identical
+  on/off; centre pixel-exact in steady state; gates above.
+- **Seed identity** — seeded vs unseeded frame logs byte-identical
+  (8,129,532 B / 60f and 392 MB / 2,895f). Re-run after any seed change.
+
+**Ask before running blargg or the full TAS harness** — minutes of compute,
+and blargg gates the shared engine, not this game.
+
+## Recording, in detail
+
+The title screen is on an attract timer (~2250–2505; input outside it is
+ignored, not queued), so hand-written vectors miss silently. Record instead:
+
+```bash
+tools/play_record.sh <name>        # runs until you close the window
+```
+
+Close the window normally (never SIGKILL — the frame-count trailer is
+written from the destructor). The capture writes `repro.input` (what the
+guest read), `trace.log`, screenshots, a private mod catalog, and save
+states (`state.bin`, optionally `probe.bin`) via `tools/state/`. Measured
+route from power-on: START at f2400 leaves the title; intro ~3100; naming
+keyboard ~5400, skipped with START.
+
+| Knob | What it does |
+|---|---|
+| `CRYS_MODS` | which mods are on (`crop-overscan`, `widescreen`); unset/empty = stock. Generated into `state.toml` per run, never inherited |
+| `CRYS_ASPECT` | widescreen aspect (`16:9` default in this script; the launcher default is also 16:9) |
+| `CRYS_REDRAW_EDGES` | `on`\|`off` — repaint entering-edge columns from the decode (default on) |
+| `CRYS_ANCHOR` | frame to write `state.bin` at (default 2400; `0` disables) |
+| `CRYS_ANCHOR_PROBE` | frames later for `probe.bin`, so the anchor is *checked* (off by default: states can't be taken closer than ~6 frames apart) |
+| `CRYS_VECTOR` | replay a recorded vector **through the window**, unattended |
+| `CRYS_EXTRA` | extra flags, appended to every printed replay command; refuses `--ram-init` |
+| `CRYS_TRACE` | `1` summary / `2` per-frame CSV / `3` per-scanline (default 1 via this script) |
+
+Two traps worth knowing before you read a capture: a headless replay of a
+windowed capture is **not guaranteed** to be the same machine (analyse the
+capture where it was made; the anchored replay is the measured exception,
+research §16), and the frame you ask the anchor for is not the frame you
+get (3–5 late; `anchor.json` holds the server-reported frame).
+
+</details>
 
 ---
 
 # Notes from the trenches
 
 *Recorded because each of these has already cost time in this project, which
-means the next person will otherwise pay it again.*
+means the next person will otherwise pay it again. Full list:
+[`docs/known-issues.md`](docs/known-issues.md).*
 
-- **Pass `-DSDL2_DIR` on a windowed Linux build.** The engine vendors an SDL2 that
-  ships Windows libraries only — `lib/x64/SDL2.lib`, no `.so` — and its config file
-  claims `SDL2_FOUND TRUE` unconditionally. Because the engine prepends it to
-  `CMAKE_PREFIX_PATH`, the default search finds the Windows import lib and the
-  link fails. `build_and_run.sh` and `setup.sh` both pass it; that is
-  load-bearing, not tidiness.
-- **Pass `-DNESRECOMP_RECOMP_UI` explicitly.** The engine's auto-detect only looks
-  in `${CMAKE_SOURCE_DIR}/recomp-ui`. Ours is at `external/recomp-ui`. Miss it and
-  the build **succeeds** — you just get a window with no launcher and no in-game
-  menu.
-- **Native share is not a gate, and seeds are barely a speed fix.** Coverage was
-  5.9% before seeding and 100% after; the run got 4.9% faster, because the LLE PPU
-  is the bottleneck and the interpreter never was. What the seeds actually buy is
-  *hookability*: a `[[mod_function_hook]]` site only exists in recompiled code, so
-  at 5.9% a hook at an unreached address compiles, binds, reports a callback
-  count, and never fires — looking completely healthy the whole time.
-- **A build that falls back to default config is the worst failure mode here.**
-  A malformed `game.toml` is parsed, ignored, and the build still succeeds. Check
-  the coverage line on every regen for resolved entries and no "could not load
-  game config".
-- **Header bits are not read the way they look.** `flags6 = 0x42` appears to
-  encode vertical mirroring if you read `0x42 & 3`, because bit 1 is the *battery*
-  bit. Nametable arrangement is bit 0 alone, and it is 0 — horizontal, which the
-  ROM confirms on its own at `$F2D3`. See [`docs/research.md` §1](docs/research.md).
-- **Prove the harness can see the effect first.** A negative result from a tool
-  that has never been tested against a known positive is not a negative result.
-  Before trusting any comparison this project builds, make it fail on purpose.
+- **Pass `-DSDL2_DIR` and `-DNESRECOMP_RECOMP_UI` explicitly.** The engine
+  vendors Windows-only SDL2, and its auto-detect looks in the wrong place —
+  miss either and the build *succeeds* wrongly (link failure, or a window
+  with no launcher). Both scripts pass them; load-bearing, not tidiness.
+- **A build that falls back to default config is the worst failure mode
+  here.** A malformed `game.toml` is parsed, ignored, and the build still
+  succeeds. Check the coverage line on every regen.
+- **Header bits are not read the way they look.** `flags6 = 0x42`: bit 1 is
+  the *battery* bit. Nametable arrangement is bit 0 alone — horizontal,
+  confirmed by the ROM's single `STA $A000` at `$F2D3` (research §1).
+  Never "fix" the header.
+- **Prove the harness can see the effect first.** A negative result from a
+  tool never tested against a known positive is not a negative result.
+  Before trusting any comparison, make it fail on purpose.
+- **A camera/scroll range is a statement about the window, never the map.**
+  The one exception is a clamp read from the game's own code. Full
+  procedure: `docs/known-issues.md`, `docs/widescreen.md`.
+- **A gate that cannot pass cannot have been run, and a gate with nothing
+  to compare must decline, not pass.** The strip-era seam gate once
+  treated "no cells compared" as agreement; the shipped gate declines
+  instead (research §20.9 in `docs/widescreen.md`). Check that a gate
+  *ran* — a count printed, not silence — before believing green.
+- **Play it.** Most widescreen defects here (thirteen corrections in
+  `docs/widescreen.md` §23.8) were found by live windowed captures, not
+  scripted vectors: a scripted run never reaches the states that break
+  bookkeeping, and a headless replay of a windowed capture is a different
+  machine besides. Record the session; analyse it where it was made.
 
 ---
 
@@ -331,8 +532,12 @@ means the next person will otherwise pay it again.*
 | Mirroring | Horizontal |
 | Battery | Yes — 8 KB NVRAM at `$6000-$7FFF` |
 | TV system | NTSC |
-| Payload CRC-32 | `BBE393DB` |
+| Payload CRC-32 | `BBE393DB` — the cartridge data after the 16-byte header, and the identity the mod packages target |
 | Payload SHA-1 | `b96979921e09a1037a3de17d86f88a119d1a495a` |
+| File SHA-1 | `48193a2b2e0a1473d3571a24b881140150dcd877` — the whole `.nes` file |
+| File CRC-32 | `5027DE83` |
+| File SHA-256 | `791e933744e7f5f2da6d46afe65f67b2afe289ad8dd65bebd057103e091628fc` |
+| Payload SHA-256 | `0fc42aba8a424a8a0163c3ca5fb475cf00017662c5849205c9a42a73b8d8219c` |
 | File size | 393,232 bytes (16-byte header + 393,216 data) |
 
 ## Developer docs
@@ -340,30 +545,56 @@ means the next person will otherwise pay it again.*
 | | |
 |---|---|
 | [`AGENTS.md`](AGENTS.md) | The operating manual for coding agents: rules, invariants, known traps, verification discipline |
-| [`docs/research.md`](docs/research.md) | Measurements, with the command that produced each |
-| [`docs/plan.md`](docs/plan.md) | What is open, in priority order, with what would close it |
+| [`docs/README.md`](docs/README.md) | Docs index — current vs historical |
+| [`docs/research.md`](docs/research.md) | Measurements §1–§19, each with the command that produced it |
+| [`docs/widescreen.md`](docs/widescreen.md) | Widescreen: shipped decode (§23) and superseded designs (§§20–22) |
+| [`docs/plan.md`](docs/plan.md) | Open items only, with what would close each |
+| [`docs/verification.md`](docs/verification.md) | Gate manual |
+| [`docs/known-issues.md`](docs/known-issues.md) | Pitfalls and verified engine facts |
 | [`patches/active-patches.md`](patches/active-patches.md) | Engine patches — one active, and the record of it |
 
 ## References
 
-- **NESRecomp** — <https://github.com/mstan/nesrecomp>. The engine.
-  `runner/cyc/PROJECTS.md` is the integration contract.
-- **recomp-ui** — <https://github.com/RetroPortingToolKit/recomp-ui>. The launcher.
-- **MesenCE** — <https://github.com/nesdev-org/MesenCE>. The reference emulator.
-- **RetroPortingToolKit docs** — <https://github.com/RetroPortingToolKit/RetroPortingToolkit.com/tree/main/data/docs>.
-  House invariants, verification rituals and failure modes; reproduced in `AGENTS.md`.
-- **NESdev Wiki** — <https://www.nesdev.org/wiki/>. Hardware behaviour.
-- **Public Crystalis disassemblies** — linked, never vendored, and no bytes from
-  either are reproduced here:
-  [`crystalis-randomizer/crystalis-disasm`](https://github.com/crystalis-randomizer/crystalis-disasm)
-  (hand-annotated; layout/geometry authority) and
-  [`crystalisdisassembly/crystalisdisassembly`](https://github.com/crystalisdisassembly/crystalisdisassembly)
-  (CDL-generated, real operand bytes in the fixed bank; instruction-semantics
-  authority). The widescreen feature's location format, true camera and
-  decode design ([`docs/research.md` §23](docs/research.md)) were read from
-  these two; the margin-sprite emission map (`DrawMetasprite` at CPU `$8268`,
-  bank `$0E`) likewise. Facts and addresses only — every measurement in
-  `docs/research.md` was re-derived against this project's own ROM and build.
+### Toolchain
+
+- **[NESRecomp](https://github.com/mstan/nesrecomp)** — the recompiler and cycle
+  backend this is built on; `runner/cyc/PROJECTS.md` is the integration contract.
+- **[RetroPortingToolKit docs](https://github.com/RetroPortingToolKit/RetroPortingToolkit.com/tree/main/data/docs)** —
+  house invariants, verification rituals, mod manifest format, agent guidance.
+- **[recomp-ui](https://github.com/RetroPortingToolKit/recomp-ui)** — the launcher
+  and in-game menu.
+- **[NESRecomp Discord (R.A.I.D.)](https://discord.gg/Ad9BwSzctP)** — community for
+  AI-assisted retro recompilation.
+
+### Other NESRecomp ports
+
+- **[Super Mario Bros NES Recomp](https://github.com/mstan/SuperMarioBrosNESRecomp)** —
+  its `docs/WIDESCREEN.md` reads enemy records in world coordinates out of game RAM;
+  the model for rendering margin sprites from game state (our §21.14/§23 lineage).
+- **[Zelda / Metroid NES Recomps](https://github.com/mstan/LegendOfZeldaNESRecomp)** —
+  worked comparisons for HUD re-anchoring and off-screen retirement.
+
+### Oracle, test ROMs and hardware
+
+- **[MesenCE](https://github.com/nesdev-org/MesenCE)** — the reference emulator;
+  every state claim in this repo is measured against it.
+- **[NESdev Wiki](https://www.nesdev.org/wiki/)** — hardware behaviour (overscan,
+  PPU fetching, MMC3 IRQs).
+
+### This game
+
+- **[crystalis-randomizer/crystalis-disasm](https://github.com/crystalis-randomizer/crystalis-disasm)** —
+  hand-annotated; layout/geometry authority.
+- **[crystalisdisassembly/crystalisdisassembly](https://github.com/crystalisdisassembly/crystalisdisassembly)** —
+  CDL-generated, real operand bytes in the fixed bank; instruction-semantics authority.
+  Linked, never vendored; no bytes from either are reproduced here. The widescreen
+  location format, true camera, and decode design ([`docs/widescreen.md` §23](docs/widescreen.md))
+  were read from these two, as was the margin-sprite emission map (`DrawMetasprite`
+  at `$8268`, bank `$0E`) — facts and addresses only, every measurement re-derived
+  against this project's own ROM and build.
+- **[NJH-1001/RCRness](https://github.com/NJH-1001/RCRness) widescreen PR** — read as
+  a model for world-cache architecture (engine half transfers completely; data half
+  superseded by §23's plain-bytes format). [`docs/widescreen.md` §22](docs/widescreen.md).
 
 ## Legal and project notices
 
@@ -386,6 +617,15 @@ their respective owners. *Crystalis* is a trademark of its respective owner.
 
 This repository contains no Crystalis ROM and no assets extracted from one; you
 must supply your own legally obtained copy.
+
+### Requests from rights holders
+
+If you hold rights in anything covered here and want it taken down, open an
+issue on the repository (or contact the maintainer directly through the
+repository's own contacts). Verified requests from a rights holder are
+honoured promptly: affected material is removed. This project exists because
+someone loved a game; nothing about it is worth a fight with the people who
+made it.
 
 ### AI disclosure
 

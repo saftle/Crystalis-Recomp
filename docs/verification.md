@@ -1,0 +1,172 @@
+# Verification & Testing
+
+How to check a change in this repository. The user-facing summary is in
+[`README.md` → Verification](../README.md#verification); this file is the
+full gate manual. (Structure follows the sister project's gate manual.)
+
+Ground rules:
+
+- **State bytes decide; pixels eyeball.** Cross-renderer RGB never matches
+  exactly (palette emulation differs). CIRAM/RAM/OAM byte comparison
+  against MesenCE is the gate; pictures are confirmation by eye.
+- **A gate that cannot run is not a pass.** Most instruments print a count
+  or a per-frame table; silence or zero examined frames is a broken
+  instrument, not a clean result. Check it ran before believing it.
+- **Find the first divergent frame.** Classify the layer (codegen, runner,
+  config, game logic) before fixing anything.
+- **`--ram-init zeros` on every comparison run.** The default is `pattern`;
+  every tracked vector was recorded with `zeros`, and the game reads
+  uninitialised RAM for branch decisions (research §11).
+- **Headless runs are stock unless you pass `--mods-root`** — that is the
+  intended A/B. The window always reads the catalog beside the executable.
+- **One `nes_game` per mod catalog** (`build-cycle/mods/state.toml` is
+  shared mutable state).
+- **Windowed and headless runs can be different machines** (see
+  [`known-issues.md`](known-issues.md)). Analyse a capture where it was made.
+
+## Iterative testing procedure
+
+After any `src/game.toml`, `src/cycle_seeds.txt`, or `CMakeLists.txt` change:
+
+1. **Rebuild**: `cmake --build build-cycle -j$(nproc)`. CMake re-runs
+   codegen when `game.toml` changes, but does **not** watch
+   `cycle_seeds.txt` on its own — a seeds-only edit needs an explicit
+   reconfigure first (full flags in `build_and_run.sh`). A build that
+   finishes in under a second after a seeds change has not regenerated
+   anything; check the generated dir under
+   `build-cycle/cycle-nes_game/<rev>/`.
+2. **Cheap invariant**: the run's summary must show ~29,780 cycles/frame
+   (`341 × 262 / 3 = 29780.5`). A run not near 29,780 is not timing right.
+3. **Config actually loaded**: the coverage line must show resolved entries
+   and no "could not load game config". A malformed TOML fails silently
+   and the build still succeeds (see known-issues).
+4. **Co-simulation gate** after anything that can change codegen (below).
+5. **Seed changes**: seeded vs unseeded frame logs must be byte-identical
+   (`cmp` the `--frame-log` over 60 frames and over a playthrough). If they
+   ever differ, the seeds are wrong.
+
+Known baselines (measured 2026-10-16, research §2–§3): stock unseeded boots
+to the title menu by frame 2500 at 29,779.7 cycles/frame, 5.9% native;
+seeded is identical at 100% native (10,307 roots, 21 banks), 4.9% faster
+over 10,000 frames.
+
+## Co-simulation against MesenCE (the accuracy gate)
+
+```bash
+venv/bin/python3 tools/tas/input_to_tas.py tas/vectors/crys_boot.input \
+  --out tas/crys_boot.tas.json --frames 60
+venv/bin/python3 tools/tas/run_tas.py --tas tas/crys_boot.tas.json \
+  --frames 60 --out tas/runs/boot60s --shot-stride 1
+venv/bin/python3 tools/tas/diff_tas.py tas/runs/boot60s
+```
+
+60-frame boot result at the correct alignment: CIRAM and OAM byte-exact,
+RAM differing only at `$01FA`, palette only at the four masked sprite
+entry-0 mirrors (`$3F10/$3F14/$3F18/$3F1C`). Re-run after seed changes;
+the figures must not move.
+
+Two alignment traps, both measured every run by `diff_tas.py`:
+
+- **The sides label frames one apart.** Cycle N holds what Mesen frame
+  N−1 held. A constant ±1/±2 offset on counters is an indexing
+  difference, not a bug. `diff_tas.py` prints the score for each
+  candidate shift (`k+1`, `k+0`, …); `--frame-shift N` pins it.
+- **Picture and state need different shifts.** They snapshot at different
+  points in the frame. Deriving one shift from RAM and reusing it for
+  pictures compares them a frame off. `diff_tas.py` detects both.
+
+Never map either side to palette indices to compare pictures (0.0% match
+on identical frames). Compare per-channel RGB at tolerance **64/255**;
+the picture layer is informational, not a gate — trust CIRAM and look at
+both sides.
+
+What a real divergence looks like (research §6, §6.1a, §10): over a full
+played session the picture still agrees (median 15 px over 1,085 gameplay
+frames on the 14,434-frame route) while byte state diverges progressively
+from ~frame 215 — every class a counter sampled a fraction of a cycle
+apart (`$06FF` F0/00, `$0008` 00/FF). A large byte diff alone is not a bug
+report: check which addresses, whether it accumulates, and whether the
+picture moved. This game is frame-timing sensitive (delaying every input
+edge by one frame, MesenCE against itself, is visible from frame 320), so
+byte-exact state over thousands of frames is not attainable by two
+independent implementations. The claim supported is "renders correctly",
+not "state is byte-exact".
+
+Known-benign residuals (masked in `diff_tas.py`; a new one is not benign
+until understood): sprite palette entry-0 mirrors above; `$01FA`
+oscillating `0x98 ↔ 0x9A`; boot frames 0–2 CIRAM (power-on init modelling,
+byte-exact from frame 3).
+
+**Ask before running the full TAS harness or blargg.** They take many
+minutes and blargg gates the shared engine, not this game. (`tools/blargg/`
+is not ported in this project; see `docs/plan.md` item 3.)
+
+## Verifying the overscan crop
+
+Presentation only, by construction (`present` hook, no guest writes):
+
+1. `--frame-log` with crop on vs off: **byte-identical**.
+2. `--screenshot` stays 256×240 with the crop on (co-simulation path);
+   `--present-out` shows 248×222.
+3. The presented picture is the exact sub-rectangle
+   `raw[4:226, 8:256]`; against MesenCE cropped identically
+   (`8:4:0:14`): 0 of 55,056 pixels differ at tolerance 4 (research §4.4).
+4. `venv/bin/python3 tools/overscan_crop.py margin <frames>` re-derives
+   left/right/bottom from the status-bar box.
+
+## Verifying widescreen
+
+Full gates in [`widescreen.md`](widescreen.md) §23.8; the standing checks:
+
+1. **Frame log byte-identical**, feature on vs off **and** with the
+   margin-sprite hooks firing (hooks return 0, read-only).
+2. **Centre pixel-exact**: presented native block vs stock crop
+   (55,056/55,056 px at checked frames, research §23.8).
+3. **Gate verdict**: settled frames 846/846 ok on the town walk; typical
+   8/768 bad cells, worst ~10%. A gate-declined frame presents no margin
+   (solid black outside native cols) at unchanged canvas width.
+4. **1×1 locations**: margins pure black — the clip is the fallback.
+5. Measure with `--present-out --present-every 1` only. At any other
+   stride the compositor is skipped and counts are meaningless.
+
+## Engine-change procedure (submodule bumps)
+
+Game checks cannot isolate engine regressions, so engine changes get both
+gates: (1) the co-simulation gate above; (2) the engine's own suite —
+**ask first**, it is upstream's gate and takes many minutes. The active
+patch posture (submodule dirty with exactly `001-frame-state-capture`,
+77 insertions) is recorded in
+[`patches/active-patches.md`](../patches/active-patches.md); verify
+`git -C external/nesrecomp diff --stat` matches it line for line before
+and after any bump.
+
+## 6502 disassembly (analysis, not verification)
+
+```bash
+venv/bin/python3 tools/dis65.py "roms/Crystalis (USA, Europe).nes" <hex addr> <count> <file offset>
+```
+
+Dependency-free on purpose (no working capstone/py65 in the venv). File
+offset by slot — the `$8000` formula is valid for `$8000-$BFFF` only:
+
+```
+$8000-$BFFF:  offset = 16 + (bank4k * 0x1000) + (addr - 0x8000)
+$C000 slot:   offset = 16 + (bank4k * 0x1000) + (addr - 0xC000)
+fixed bank:   offset = 16 + 0x3E000 + (addr - 0xE000)
+```
+
+Nothing errors on a wrong offset; it decodes into plausible-looking
+instructions. Confirm with a byte-compare against the ROM before coding
+from a disassembly (research §4.12).
+
+## Frame comparison pipeline (informational only)
+
+```bash
+./tools/frame_gen/run_frames.sh "roms/Crystalis (USA, Europe).nes" 100 nes_reference
+./build_and_run.sh --frames 100 --shot-every 1 --screenshot cyc_shots/shot.png
+python3 tools/compare_frames.py --ref nes_reference --recomp cyc_shots --frames 100
+```
+
+Rename first (backend `shot_00000.png` vs Mesen `frame_0000.png`) — the
+comparison silently reads zero frames without it and reports a clean pass.
+Note the `--screenshot` literal-path trap (known-issues).

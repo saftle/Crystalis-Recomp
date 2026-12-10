@@ -1,6 +1,6 @@
 # Mod packages
 
-**One ships: `crystalis.overscan-crop`.** It presents the game's own **248×222**
+**Two ship: `crystalis.overscan-crop` and `crystalis.widescreen`.** The crop presents the game's own **248×222**
 rectangle of the 256×240 picture instead of all of it — which is what an
 emulator's overscan removal does, and what a video of this game in one shows. It
 is off by default, and the rectangle is derived from the box the game draws
@@ -18,17 +18,17 @@ at all, because the game's box closes on the last column.
 anything drawn outside it would be fabricated, so no package here may paint a ring
 around the picture. A crop removes pixels; it never reveals any.
 
-**A wider canvas is a different question, and on this cartridge the answer is no.**
-`$2000` and `$2400` are the same page, so the nametable is 256 columns wide — and on
-this cart the **map is too**: the town after the cave pans its camera across a map
-that is exactly one nametable wide, because the machine's own frame is a pure +40 px
-shift of itself when the camera moves 40 px. `ciram_index()` drops the horizontal page
-bit on reads *and* writes, so the PPU cannot address a second horizontal page at all.
-There is therefore nothing for a margin to hold but backdrop, which is what the
-engine already draws (`docs/research.md` §4.7, §4.9).
+**A wider canvas is a different question, and on this cartridge the answer is yes**
+(`docs/widescreen.md` §23). `$2000` and `$2400` are the same page, so the *nametable*
+is 256 columns wide — but that is the window, not the map. A location is a grid of
+256×240 screens; the game streams it through the 32-column nametable as the
+absolute camera (`$3C–$3F`) pans, and the widescreen feature decodes the whole
+location from ROM at that position, margins ahead of the camera included,
+clipped to the location rectangle (solid black outside). The centre stays the
+machine's own picture.
 
-Had it been possible, the geometry note below still holds: a wide feature would be
-built on the **248×222** rectangle above rather than on the raw 256×240, because
+The geometry note still holds and the wide feature honours it: it is built on the
+**248×222** rectangle above rather than on the raw 256×240, because
 those eight left columns, four top rows and fourteen bottom rows would otherwise sit
 at the outer edge of a wider frame — the exact artefact this crop removes.
 

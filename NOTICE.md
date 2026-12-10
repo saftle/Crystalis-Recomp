@@ -8,12 +8,12 @@
 - Licensed under the PolyForm Noncommercial License 1.0.0, see
   [LICENSE.md](LICENSE.md)
 
-No game-specific C exists yet. Everything this repository contributes over the
-engine is `CMakeLists.txt`, `src/game.toml` and the surrounding scripts — and
-the licence above covers those. If mods are added later, their implementation is
-a source file in `src/` and falls under the same terms; note that a `.nesmod`
-manifest package cannot be licensed separately from the code it declares,
-because it is a pointer, not an implementation.
+Game-specific C lives in `src/crys_host_extras.c` (crop, recorder, trace,
+widescreen activation), `src/crys_ws.c` (the widescreen decode/compositor),
+and `src/crys_recon.c` (a diagnostic rebuild), alongside `CMakeLists.txt`,
+`src/game.toml` and the surrounding scripts — the licence above covers those.
+A `.nesmod` manifest package cannot be licensed separately from the code it
+declares, because it is a pointer, not an implementation.
 
 **NESRecomp**, which this project is built on
 
@@ -22,9 +22,9 @@ because it is a pointer, not an implementation.
 - Licensed under the PolyForm Noncommercial License 1.0.0
 
 `external/nesrecomp` is a separate repository included as a pinned submodule and
-carries its own license and third-party attribution. It is **currently
-unmodified** — this project has never needed an engine patch (see
-`patches/active-patches.md`).
+carries its own license and third-party attribution. Its working tree carries
+exactly one active patch, `001-frame-state-capture` (77 insertions, strictly
+additive, upstreamable as-is; see `patches/active-patches.md`).
 
 **recomp-ui**, the launcher and in-game menu for the windowed build
 

@@ -1,9 +1,9 @@
-# Crystalis Recomp
+# Engine patches — Crystalis Recomp
 
-> **Early.** The cycle backend builds, boots and runs the stock ROM on accurate
-> timing. Nothing beyond that is claimed yet — see
-> [`docs/plan.md`](../docs/plan.md) for what is actually verified and what is
-> still open.
+> The cycle backend builds and runs the stock ROM with two display mods
+> (`crystalis.overscan-crop`, `crystalis.widescreen`). One engine patch
+> is active locally and upstreamable as-is; see
+> [`docs/plan.md`](../docs/plan.md) for what is verified and what is open.
 
 ## Engine patches
 
@@ -60,6 +60,22 @@ feature itself, or the patch needs rebasing. Both are worth knowing.
 6. **The patch file stays upstreamable.** Its header describes the change in the
    engine's terms and carries none of this project's history; the project-side
    record is `active-patches.md`.
+
+## When an active patch lands upstream
+
+1. Delete the patch file (the upstream commit is the durable record).
+2. Bump the submodule pin past the merge commit.
+3. **Diff the upstream implementation against the patch, hunk by hunk.** A
+   merge that "looks like" our patch can carry a fix ours lacked — the
+   sister project's 008→PR#69 is the worked example (upstream added a
+   `cpu6502.h` hunk ours did not have, and it was the one that mattered).
+4. Re-run the gates the patch was written for, on the upstream build
+   (game gate here; blargg only if asked — see AGENTS.md rule 8).
+5. Update the references in the docs (AGENTS.md and docs/).
+
+Draft commit subjects for upstreaming follow the house style: scope +
+artefact + effect, findings in the body. For 001: *"cyc_render: opt-in
+capture of the frame's own nametables, palette and pattern window"*.
 
 ## Reviving an archived patch
 
