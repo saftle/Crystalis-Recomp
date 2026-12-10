@@ -128,11 +128,11 @@ default = "on"
 
 [[option.choice]]
 value = "on"
-label = "On (decode over the edge columns)"
+label = "On"
 
 [[option.choice]]
 value = "off"
-label = "Off (machine's own edge pixels)"
+label = "Off"
 
 # An ACTIVATION plugin registered with nes_mod_register_activation_plugin().
 # It reads the aspect, applies the crop, and asks the backend for that width;
