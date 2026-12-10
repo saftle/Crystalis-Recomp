@@ -1,14 +1,15 @@
 # Engine patches — Crystalis Recomp
 
 > The cycle backend builds and runs the stock ROM with two display mods
-> (`crystalis.overscan-crop`, `crystalis.widescreen`). Two engine patches
+> (`crystalis.overscan-crop`, `crystalis.widescreen`). Three engine patches
 > are active locally and upstreamable as-is; see
 > [`docs/plan.md`](../docs/plan.md) for what is verified and what is open.
 
 ## Engine patches
 
-**Two active**: [`001-frame-state-capture.patch`](001-frame-state-capture.patch)
-and [`002-game-default-audio-synthesis.patch`](002-game-default-audio-synthesis.patch),
+**Three active**: [`001-frame-state-capture.patch`](001-frame-state-capture.patch),
+[`002-game-default-audio-synthesis.patch`](002-game-default-audio-synthesis.patch)
+and [`003-controller-clock-during-extra-scanlines.patch`](003-controller-clock-during-extra-scanlines.patch),
 documented in [`active-patches.md`](active-patches.md). 001 adds an opt-in copy of
 the nametable, palette and pattern window as the frame **drew** them, because the
 live accessors return the *next* frame's state at a host callback on a frame
@@ -17,7 +18,10 @@ boundary — a game writes them in vblank, and no callback sits inside that gap.
 audio synthesis (zero is the engine default, legacy), seeded before `config.ini`
 loads so a saved `Synthesis` key still wins — without it the window applies the
 legacy default over a game's band-limited request while headless honours it.
-12 insertions, 0 deletions. (The archived `002-window-follows-picture` below is a
+12 insertions, 0 deletions. 003 clocks the controller ports during the extra
+blank scanlines of a PPU overclock, where the audio clock is deliberately
+frozen; at stock timing it is never called. 49 insertions, 0 deletions.
+(The archived `002-window-follows-picture` below is a
 different, dormant patch with the same number in its own series.)
 
 A patch is applied here while it is on its way upstream, and the patch file's own
@@ -83,6 +87,7 @@ Draft commit subjects for upstreaming follow the house style: scope +
 artefact + effect, findings in the body. For 001: *"cyc_render: opt-in
 capture of the frame's own nametables, palette and pattern window"*.
 For 002: *"cyc host: let a title declare its default audio synthesis"*.
+For 003: *"cyc apu: clock the controller ports during the extra blank scanlines"*.
 
 ## Reviving an archived patch
 

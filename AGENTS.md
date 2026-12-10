@@ -28,9 +28,10 @@ NVRAM at `$6000-$7FFF` (all header-derived; payload CRC32 `BBE393DB`).
   `crys_mmpx.c`, `crys_xbr.c`): picture filters — CRT/composite and the
   pixel-art upscaler, the last present stage over crop/widescreen output.
   Presentation only.
-- **Engine**: submodule pinned at pristine `2cd4149` carrying exactly two
-  additive patches, `001-frame-state-capture` and
-  `002-game-default-audio-synthesis` (applied by `setup.sh`).
+- **Engine**: submodule pinned at pristine `2cd4149` carrying exactly three
+  additive patches, `001-frame-state-capture`,
+  `002-game-default-audio-synthesis` and
+  `003-controller-clock-during-extra-scanlines` (applied by `setup.sh`).
 
 ## Run it
 
@@ -148,9 +149,9 @@ NVRAM at `$6000-$7FFF` (all header-derived; payload CRC32 `BBE393DB`).
   path too without `%`; every dump run gets its own `tmp/<what>/` folder.
 - MesenCE is the prebuilt oracle at `external/mesence/Mesen` (gitignored);
   headless runs need xvfb-run + a sandbox owning binary + `settings.json`.
-- `external/nesrecomp` tree is **expected dirty** with patches 001+002 only:
+- `external/nesrecomp` tree is **expected dirty** with patches 001+002+003 only:
   `git -C external/nesrecomp diff --stat` must match
-  `patches/active-patches.md` (89 insertions, 5 files). Anything beyond
+  `patches/active-patches.md` (138 insertions, 8 files). Anything beyond
   that is ours to explain first. Never commit in submodules, and never
   edit `external/recomp-ui` in place — build it from the pinned revision.
 - The build only *adds* to `build-cycle/mods/` (`copy_directory` merges; a

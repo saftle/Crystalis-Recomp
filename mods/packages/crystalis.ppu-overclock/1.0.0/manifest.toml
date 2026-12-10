@@ -1,0 +1,75 @@
+# crystalis.ppu-overclock - extra blank scanlines before the NMI.
+#
+# WHAT IT IS. Runs the game faster by giving the 6502 more CPU time
+# each frame: blank scanlines inserted before the NMI (the engine's
+# cyc_set_extra_scanlines(), the same mechanism as MesenCE's
+# "additional scanlines before NMI"). The added lines are blank
+# (rendering is off above scanline 239) and the APU clock is paused
+# across them, so the picture is unchanged at 256x240 and nothing new
+# is drawn: the effect is purely extra CPU time. MMC3 is a supported
+# mapper at this engine pin, so no support patch is needed; patch 003
+# (controller clock during the extra scanlines) is the prerequisite
+# that keeps a pad poll inside the added window from reading one bit
+# sixteen times.
+#
+# MEASURED ON THIS CARTRIDGE (2026-12-10, crys_playthrough, 262
+# lines): cycles/frame doubles (29,780 -> ~59,560); the story intro
+# runs ~40 frames ahead by f1250 (its delay loops complete sooner),
+# while gameplay frames are mostly picture-identical at the same
+# frame with small phase differences. There is no NMI-spin work
+# counter to gain ticks from on this cart, so the benefit is
+# segment-dependent, not the sister game's headline gain. No
+# spurious input measured: the title still leaves on the scripted
+# START. This deliberately changes console timing, so it is off by
+# default and is not hardware-accurate.
+#
+# This package is DATA ONLY -- a declaration of a feature whose
+# implementation is src/crys_host_extras.c, compiled into nes_game
+# and registered by the stable id below. A .nesmod archive cannot
+# carry native code (see the framework's docs/MOD_PACKAGES.md), so
+# the licence here necessarily matches the licence of the code that
+# does the work; it is not separately licensed.
+
+format_version = 1
+id = "crystalis.ppu-overclock"
+version = "1.0.0"
+name = "PPU Overclocking"
+author = "Crystalis Recomp"
+description = "Runs the game faster by giving the 6502 more CPU time each frame: extra blank scanlines before the NMI, so the guest completes more of its own work per frame. The added lines are blank (rendering is off above scanline 239, audio is paused), so the picture is unchanged at 256x240. Measured here: the story intro runs ~40 frames ahead at 262 lines; gameplay frames are mostly identical. It changes console timing, so this is not hardware-accurate."
+license = "PolyForm-Noncommercial-1.0.0"
+resolver = "declarative"
+save_compatibility = "shared"
+
+# Lowercase CRC-32 of the cartridge payload after the iNES header.
+[[target]]
+game_id = "crystalis"
+rom_crc32 = "bbe393db"
+
+[[feature]]
+id = "ppu-overclock"
+name = "PPU overclocking"
+description = "Extra blank scanlines before NMI, so the game runs faster. Not hardware-accurate."
+group = "Emulation"
+default_enabled = false
+
+# How many extra scanlines before the NMI. 262 is one extra frame's
+# worth, which roughly doubles the per-frame CPU budget. 0 restores
+# stock timing exactly, which is what turning the feature off does.
+[[option]]
+feature = "ppu-overclock"
+id = "scanlines"
+label = "Extra scanlines before NMI"
+type = "integer"
+default = 262
+min = 0
+max = 262
+step = 1
+
+# An ACTIVATION plugin registered with nes_mod_register_activation_plugin().
+# It reads the integer option above via nes_mod_get_option_int and
+# applies it with cyc_set_extra_scanlines(); a reset callback and the
+# power-on re-apply (the engine clears the setting at power-on after
+# activation) keep it consistent.
+[[plugin]]
+feature = "ppu-overclock"
+id = "crystalis.ppu-overclock"

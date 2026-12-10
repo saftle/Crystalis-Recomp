@@ -219,6 +219,12 @@ static int s_ws_on;
 static int s_ws_wide;   /* a wide aspect was chosen: the crop's left hole must
                          * not be taken (see crys_present) */
 static int s_ws_width;
+/* Requested PPU-overclock lines, re-applied at power_on (cyc_power_on
+ * clears the engine's extra-timing state after the mod activated). */
+static int s_oc_lines;
+#define CRYS_OC_MAX 262   /* what cyc_set_extra_scanlines accepts */
+static void crys_oc_apply(int lines);   /* defined with power_on below */
+
 /* redraw_edges option (manifest default on): paint the entering-edge art
  * columns from the decode. Mirrored into crys_ws.c via its setter. */
 static int s_ws_redraw_edges = 1;
@@ -1663,6 +1669,7 @@ static const CycHostOption CRYS_OPTIONS[] = {
     { "--crt", true, "present the picture through a CRT/composite filter (0/1; default follows the launcher)" },
     { "--upscaler", true, "scale the picture: epx, mmpx, xbr2, xbr3, or off (default follows the launcher)" },
     { "--upscaler-scale", true, "the upscaler's factor: 2, 3 or 4 (xBR honours it; EPX is 3x and MMPX 2x only)" },
+    { "--ppu-overclock", true, "extra blank scanlines before NMI (0-262); 0 = stock timing" },
 };
 
 static bool crys_option(void *ctx, const char *name, const char *value)
@@ -1684,6 +1691,20 @@ static bool crys_option(void *ctx, const char *name, const char *value)
                 s_crop_l, s_crop_t, s_crop_r, s_crop_b,
                 CRYS_PIC_W - s_crop_l - s_crop_r,
                 CRYS_PIC_H - s_crop_t - s_crop_b);
+        return true;
+    }
+    if (!strcmp(name, "--ppu-overclock")) {
+        if (!value || !value[0]) {
+            fprintf(stderr, "--ppu-overclock needs a value: 0..%d\n", CRYS_OC_MAX);
+            return false;
+        }
+        char *end = NULL;
+        long v = strtol(value, &end, 10);
+        if (!end || *end || v < 0 || v > CRYS_OC_MAX) {
+            fprintf(stderr, "--ppu-overclock: value must be 0..%d\n", CRYS_OC_MAX);
+            return false;
+        }
+        crys_oc_apply((int)v);
         return true;
     }
     {
@@ -1725,6 +1746,67 @@ static void crys_crop_enable(void)
 
 /* ------------------------------------------------------------------ */
 
+/* ------------------------------------------------------------------ *
+ * PPU overclocking (crystalis.ppu-overclock)
+ * ------------------------------------------------------------------ *
+ *
+ * Extra blank scanlines before the NMI, so the guest gets more CPU time
+ * per frame: the engine's cyc_set_extra_scanlines(), the same mechanism
+ * as MesenCE's "additional scanlines before NMI". The added lines are
+ * blank (rendering is off above scanline 239) and the APU clock is
+ * paused across them, so the picture stays 256x240 and the effect is
+ * purely extra CPU time per frame. MMC3 is a supported mapper at this
+ * pin (the engine accepts mappers 1, 2 and 4), so no support patch is
+ * needed here -- only patch 003, which keeps the controller ports
+ * clocked while the audio clock is frozen (a pad poll inside the added
+ * window would otherwise read one bit sixteen times).
+ *
+ * This deliberately changes console timing, so it is off by default and
+ * is not hardware-accurate. Measured on crys_playthrough at 262 lines
+ * (2026-12-10): cycles/frame doubles (29,780 -> ~59,560); the story
+ * intro runs ~40 frames ahead by f1250 (delay loops complete sooner),
+ * while gameplay frames are mostly picture-identical at the same frame
+ * with small phase differences -- unlike the sister game there is no
+ * NMI-spin work counter to gain ticks from, so the benefit is
+ * segment-dependent. No spurious input: the title still leaves on the
+ * scripted START (f2250 identical, f2500 identical).
+ */
+#define CRYS_OC_DEFAULT 262   /* one extra frame's worth: ~2x the budget */
+
+static void crys_oc_apply(int lines)
+{
+    if (lines < 0) lines = 0;
+    if (lines > CRYS_OC_MAX) lines = CRYS_OC_MAX;
+    s_oc_lines = lines;
+    if (!cyc_set_extra_scanlines((unsigned)lines))
+        /* Not an error: the launcher enables features before the cart is
+         * attached, so the mapper gate says no yet. power_on re-applies
+         * once the cart exists; say what is actually true. */
+        fprintf(stderr, "ppu-overclock: %d extra scanlines queued; the cart is not "
+                        "attached yet, applying at power-on\n", lines);
+    else
+        fprintf(stderr, "ppu-overclock: %d extra scanlines before NMI%s\n", lines,
+                lines ? "" : " (stock timing)");
+}
+
+/* Runs when the launcher or a saved selection enables the feature. */
+static void crys_oc_enable(void)
+{
+    const char *t = getenv("CRYS_PPUSCAN");
+    if (t && t[0]) { crys_oc_apply(atoi(t)); return; }   /* headless A/B */
+    crys_oc_apply(nes_mod_get_option_int("crystalis.ppu-overclock",
+                                         "ppu-overclock", "scanlines",
+                                         CRYS_OC_DEFAULT));
+}
+
+/* Reset callbacks run before active plugins, so a disabled feature
+ * reliably restores stock timing on every launch. */
+static void crys_oc_disable(void)
+{
+    s_oc_lines = 0;
+    cyc_set_extra_scanlines(0);
+}
+
 /* Band-limit the post-mixer waveform before the console's output stage.
  *
  * In the window the declared default (CRYS_EXTRAS.audio_synthesis_default,
@@ -1742,6 +1824,18 @@ static void crys_crop_enable(void)
 static void crys_power_on(void *ctx)
 {
     (void)ctx;
+    /* Re-apply the requested CPU-budget enhancement: cyc_power_on()
+     * cleared the extra-timing state after the mod activated (see
+     * crys_oc_apply). 0 is the stock default, so with the feature off
+     * this changes nothing. */
+    if (s_oc_lines) {
+        if (cyc_set_extra_scanlines((unsigned)s_oc_lines))
+            fprintf(stderr, "ppu-overclock: %d extra scanlines before NMI (applied)\n",
+                    s_oc_lines);
+        else
+            fprintf(stderr, "ppu-overclock: still refused %d extra scanlines after "
+                            "power-on; running at stock timing\n", s_oc_lines);
+    }
     const char *t = getenv("CRYS_TRACE");
     crys_display_set_trace(t && t[0] == '1');
     const char *synth = getenv("CRYS_AUDIO_SYNTH");
@@ -1791,6 +1885,8 @@ static void register_crys_mods(void)
     nes_mod_register_activation_plugin("crystalis.crt", crys_display_enable_crt);
     nes_mod_register_reset_callback(crys_display_disable_scaler);
     nes_mod_register_activation_plugin("crystalis.upscaler", crys_display_enable_scaler);
+    nes_mod_register_reset_callback(crys_oc_disable);
+    nes_mod_register_activation_plugin("crystalis.ppu-overclock", crys_oc_enable);
     crys_ws_register_sprite_hooks();
 
 }

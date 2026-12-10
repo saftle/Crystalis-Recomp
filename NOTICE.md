@@ -26,8 +26,9 @@ declares, because it is a pointer, not an implementation.
 
 `external/nesrecomp` is a separate repository included as a pinned submodule and
 carries its own license and third-party attribution. Its working tree carries
-exactly two active patches, `001-frame-state-capture` (77 insertions) and
-`002-game-default-audio-synthesis` (12 insertions), both strictly
+exactly three active patches, `001-frame-state-capture` (77 insertions),
+`002-game-default-audio-synthesis` (12 insertions) and
+`003-controller-clock-during-extra-scanlines` (49 insertions), all strictly
 additive and upstreamable as-is; see `patches/active-patches.md`.
 
 **recomp-ui**, the launcher and in-game menu for the windowed build

@@ -16,8 +16,8 @@ You bring the ROM. Nothing from the cartridge ships here.
 | **Runs** | boots, plays the intro, reaches the `CRYSTALIS` title screen and its `START / CONTINUE` menu by frame 2500; complete routes through dungeon, town, shop, save, death and restart |
 | **Timing** | ~29,780 cycles/frame against an NTSC model value of 29,780.5 |
 | **Verified against** | MesenCE 2.2.1 — a 60-frame boot (CIRAM and OAM byte-exact) **and** two played sessions (2,895 and 14,434 frames; picture median 15 px over 1,085 gameplay frames). Byte state diverges progressively in both — every class understood, none visible. See [Verification](#verification) |
-| **Mods** | four, all off by default — an overscan crop (248×222) and widescreen (16:9 / 21:9 / 32:9) with the map in the side margins, decoded from ROM ahead of the camera, which are mutually exclusive; plus CRT/composite and pixel-art upscaler filters that compose with either |
-| **Engine patches** | two — `001-frame-state-capture`, an opt-in copy of the frame's own nametables/palette/CHR window (the live accessors return the *next* frame's state at a frame boundary), and `002-game-default-audio-synthesis`, which lets this title declare band-limited audio as its default below the player's saved choice. Both strictly additive and upstreamable as-is; see [`patches/active-patches.md`](patches/active-patches.md) |
+| **Mods** | five, all off by default — an overscan crop (248×222) and widescreen (16:9 / 21:9 / 32:9) with the map in the side margins, decoded from ROM ahead of the camera, which are mutually exclusive; plus CRT/composite and pixel-art upscaler filters that compose with either, and a PPU-overclock timing change |
+| **Engine patches** | three — `001-frame-state-capture`, an opt-in copy of the frame's own nametables/palette/CHR window (the live accessors return the *next* frame's state at a frame boundary); `002-game-default-audio-synthesis`, which lets this title declare band-limited audio as its default below the player's saved choice; and `003-controller-clock-during-extra-scanlines`, which keeps the pad clocked while a PPU overclock's added lines freeze the audio clock. All strictly additive and upstreamable as-is; see [`patches/active-patches.md`](patches/active-patches.md) |
 | **Open bugs** | none known in gameplay — caveats are the verification bound above and plan items 6b/8 (an engine accessor bug that does not affect the shipped features, and the unmeasured anchor horizon) |
 
 Built with [NESRecomp](https://github.com/mstan/nesrecomp) by Matthew Stanley.
@@ -134,17 +134,19 @@ off, the build is byte-identical to the unmodded game.
 | **Audio** | Band-limited synthesis by default (the title declares it; a saved `[Audio] Synthesis` choice in the launcher always wins). `CRYS_AUDIO_SYNTH=legacy` keeps the box-average A/B path. Guest state identical either way, measured |
 | **CRT / Composite** | JVC-style phosphor mask, composite bleed, halation and bloom over the presented picture (3× alone, 1:1 over the upscaler). Presentation only |
 | **Upscaler** | EPX (3×), MMPX (2×) or xBR level 2/3 (2×–4×) pixel-art scaling of the presented picture. Presentation only; set the window scale to 1 (the scaler *is* the scale) |
+| **PPU overclocking** | Extra blank scanlines before the NMI (0–262), giving the guest more CPU time per frame. Deliberately changes console timing — off by default, not hardware-accurate; measured on this cart, the story intro runs ~40 frames ahead at 262 lines |
 
 ## What this recomp adds
 
-Four mods, all in the launcher's **Mods** screen, all **off by default**.
+Four mods in the launcher's **Mods** screen are display features, all
+**off by default**.
 The crop and widescreen are mutually exclusive display modes; the CRT
 filter and the upscaler compose with either (and each other), running as
 the last stage of the present chain over whatever picture they present.
-With everything off, the build is the unmodded game. None of the four
-touches guest state: `--frame-log` is byte-identical with any of them on.
-Each section below says exactly what it costs the guest: **nothing, for
-all four** — proven by the byte-identical frame logs, not asserted.
+None of the four touches guest state: `--frame-log` is byte-identical
+with any of them on. A fifth mod, PPU overclocking, is different: it
+deliberately changes console timing (below). With everything off, the
+build is the unmodded game.
 
 ### Picture filters (CRT + upscaler)
 
@@ -162,6 +164,22 @@ Both change the picture's size: set the window scale to 1 (the filter
 expensive one, tens of ms a frame on a wide canvas — the sister project's
 measured table is in its research §38); the frame-log gate above holds
 regardless.
+
+### PPU overclocking
+
+*Mods screen → Emulation (`crystalis.ppu-overclock`, `--ppu-overclock N`)*
+
+Extra blank scanlines before the NMI (0–262), so the guest gets more CPU
+time per frame — the same mechanism as MesenCE's "additional scanlines
+before NMI". Nothing new is drawn (the lines are blank, audio is paused
+across them) and the picture stays 256×240. **This deliberately changes
+console timing and is not hardware-accurate** — off by default, and the
+~29,780 cycles/frame invariant does not apply while it is on (262 lines
+doubles it). Measured on this cart (`crys_playthrough`, 2026-12-10): the
+story intro runs ~40 frames ahead by f1250, gameplay frames are mostly
+picture-identical at the same frame, and the title still leaves on the
+scripted START — no spurious input (patch 003 keeps the pad clocked
+inside the added window).
 
 ### Overscan crop
 
@@ -317,7 +335,7 @@ are fine; bulk game bytes are not.
 | [`src/crys_ws.c`](src/crys_ws.c) · [`src/crys_ws.h`](src/crys_ws.h) | The widescreen feature itself — the per-location ROM decode, the absolute camera snapshot, the seam gate, margin-sprite capture/synthesis |
 | [`src/crys_recon.c`](src/crys_recon.c) · [`src/crys_recon.h`](src/crys_recon.h) | The playfield rebuilt from the frame's own state — retained as a diagnostic (the shipped margins decode the location from ROM instead) |
 | [`src/cycle_seeds.txt`](src/cycle_seeds.txt) | 10,307 discovery roots (21 banks) merged from a boot and two playthroughs |
-| `mods/packages/` | Four packages, all off by default: `crystalis.overscan-crop` (the game's own 248×222 rectangle, measured) and `crystalis.widescreen` (16:9 / 21:9 / 32:9, with the map in the margins), mutually exclusive; plus `crystalis.crt` and `crystalis.upscaler` picture filters, which compose with either |
+| `mods/packages/` | Five packages, all off by default: `crystalis.overscan-crop` (the game's own 248×222 rectangle, measured) and `crystalis.widescreen` (16:9 / 21:9 / 32:9, with the map in the margins), mutually exclusive; plus `crystalis.crt` and `crystalis.upscaler` picture filters, which compose with either, and `crystalis.ppu-overclock` |
 | [`tools/play_record.sh`](tools/play_record.sh) | Plays the game in a window and records the session as a replayable vector **plus a save state**, so the capture pins the machine and a replay can be checked. Mod selection is generated per run (`CRYS_MODS=`, empty = stock) instead of inherited from the last session |
 | [`tools/state/`](tools/state/) | Takes that save state out of a running window, and compares a replay against it |
 | `tools/tas/` | The co-simulation harness — `run_tas.py`, `diff_tas.py`, `cycframe.py`, the vector converters |

@@ -1,0 +1,97 @@
+cyc apu: clock the controller ports during the extra blank scanlines
+
+cyc_set_extra_scanlines() freezes the APU clock while the added lines
+run, so the audio rate the lines promise holds. The controller shift
+register lives in the APU struct and froze with it: a pad poll inside
+the window (an overclocked CPU reaches its poll there) read the same
+bit sixteen times -- measured as a spurious button press that advanced
+a menu by itself.
+
+Extract the controller half of apu_cycle_run() into
+apu_controller_cycle() and call it from clock_cpu_devices() exactly
+when the audio clock is frozen. The latch is not put-gated: apu.put
+never toggles inside the window. At stock timing nothing calls it, so
+no title's machine state can move.
+
+diff --git a/runner/cyc/hw_apu.c b/runner/cyc/hw_apu.c
+index 6797037..1cebe41 100644
+--- a/runner/cyc/hw_apu.c
++++ b/runner/cyc/hw_apu.c
+@@ -922,6 +922,49 @@ static void clock_length_counters(void)
+ }
+ 
+ static uint64_t hr_apu_calls, hr_apu_iv_cycles, hr_audio_cycles;
++/* The controller ports, clocked without the audio clock.
++ *
++ * On hardware the 4021 in the pad is clocked by the $4016 read itself; this
++ * model schedules the shift a couple of APU cycles after the read so that two
++ * back-to-back reads still see distinct bits, and it latches the eight button
++ * states while the strobe is high. None of that is audio: it must keep working
++ * where the audio clock is deliberately frozen -- the extra blank scanlines of
++ * a PPU overclock, which sit at scanline 240 between the visible picture and
++ * the NMI. A game is free to poll the pad there (a CPU with four times the
++ * frame's cycles reaches its poll earlier in the frame), and with the shift
++ * register frozen every read returned the same bit: measured here, one poll
++ * read sixteen 1s, the menu saw a button press nobody made, and SELECT PLAYERS
++ * advanced by itself. The stock path does not run this code at all: with no
++ * extra scanlines, hw_extra_timing.active is never set.
++ *
++ * This is the controller half of apu_cycle_run(), with two differences that
++ * the frozen window forces: apu.put never toggles there, so the latch cannot
++ * keep apu_cycle_run()'s `!apu.put` gate (it would latch only if the window
++ * happened to freeze on a get half), and this runs once per CPU cycle rather
++ * than on the APU's put phase. While the strobe is low both forms only clear
++ * apu.strobed -- which the $4016 write and the read path also clear -- and
++ * while it is high the latch lands a cycle earlier at worst, before any read
++ * can observe the difference through the shift delay. */
++void apu_controller_cycle(void)
++{
++    if (apu.strobe | apu.shift_delay[0] | apu.shift_delay[1]) {
++        for (int port = 0; port < 2; port++) {
++            if (apu.strobe) apu.shift_delay[port] = 0;
++            else if (apu.shift_delay[port] && --apu.shift_delay[port] == 0)
++                apu.shift[port] = (uint8_t)(apu.shift[port] << 1 | 1);
++        }
++    }
++    if (apu.strobe) {
++        if (!apu.strobed) {
++            apu.strobed = 1;
++            apu.shift[0] = apu.buttons[0];
++            apu.shift[1] = apu.buttons[1];
++        }
++    } else {
++        apu.strobed = 0;
++    }
++}
++
+ static void apu_cycle_run(void)
+ {
+     if (apu.strobe | apu.shift_delay[0] | apu.shift_delay[1]) {
+diff --git a/runner/cyc/hw_internal.h b/runner/cyc/hw_internal.h
+index 53db36b..2dc6651 100644
+--- a/runner/cyc/hw_internal.h
++++ b/runner/cyc/hw_internal.h
+@@ -576,6 +576,11 @@ void    apu_write(uint16_t addr, uint8_t value);
+  * (D0) and clocks the shift register. */
+ uint8_t apu_read_status(void);
+ uint8_t apu_read_controller(int port);
++/* The controller ports' latch and shift, one CPU cycle's worth. apu_cycle()
++ * carries the same logic inside the APU clock; this entry is for the extra
++ * blank scanlines, where that clock is frozen on purpose but the pad must
++ * still answer (see hw_apu.c). */
++void    apu_controller_cycle(void);
+ bool    hw_oam_dma_active(void);
+ /* Sprite DMA phase for the native transfer: none, start/alignment (halt
+  * cycles before the first get), a sample DMA pending or realigning after one,
+diff --git a/runner/cyc/hw_machine.c b/runner/cyc/hw_machine.c
+index e9b6f2c..57cc55b 100644
+--- a/runner/cyc/hw_machine.c
++++ b/runner/cyc/hw_machine.c
+@@ -59,6 +59,7 @@ static uint32_t frame_argb[256 * 240];
+ static void clock_cpu_devices(void)
+ {
+     if (!hw_extra_timing.active) apu_clock();
++    else apu_controller_cycle();   /* the pad is console hardware, not audio */
+ }
+ 
+ /* ------------------------------------------------------------------------- */

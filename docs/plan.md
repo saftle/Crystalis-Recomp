@@ -93,7 +93,12 @@
     `patches/active-patches.md`). Step 2 done: CRT + upscaler picture
     filters (`src/crys_display.c` and friends), frame-log identical in
     every on/off combination, presented sizes measured on stock/crop/
-    wide pictures (see `docs/verification.md`).
+    wide pictures (see `docs/verification.md`). Step 3 done: PPU
+    overclock with patch 003 (controller clock in the extra lines;
+    MMC3 support itself needed no patch at this pin), stock log
+    identical with the feature off, ~2× cycles/frame at 262 lines, no
+    spurious title-leave; measured gain is segment-dependent (intro
+    ~40f ahead), not the sister game's tick gain.
 
 ## Completed items
 

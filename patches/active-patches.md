@@ -85,6 +85,42 @@ Patches applied to `external/nesrecomp` by `setup.sh`, in filename order. See
 - **Revive/drop:** if upstream grows a title-default synthesis declaration,
   this becomes redundant and should be dropped, not kept alongside it.
 
+## 003_controller-clock-during-extra-scanlines.patch (active 2026-12-10)
+
+- **What:** `apu_controller_cycle()` in `hw_apu.c` (the controller half of
+  `apu_cycle_run()`, without the `apu.put` gate or any audio work), its
+  prototype in `hw_internal.h`, and one `else` in `clock_cpu_devices()`
+  (`hw_machine.c`): when the extra blank scanlines are active, clock the
+  controller ports instead of leaving them frozen with the audio clock.
+  **49 insertions, 0 deletions, 3 files.**
+- **Why written:** `cyc_set_extra_scanlines()` freezes the APU clock
+  across the added lines so the audio rate holds, but the pad's strobe
+  latch and shift register live in the same call and froze with it. A
+  poll landing in that window — an overclocked CPU reaches its poll
+  sooner — then reads one bit sixteen times: a spurious press nobody
+  made. This patch landed in the sister project after exactly that
+  measurement on its select screen; it is ported here as the prerequisite
+  for `crystalis.ppu-overclock`, whose MMC3 support needed no patch (the
+  engine at this pin already accepts mappers 1, 2 and 4).
+- **Blast radius:** none at stock timing. The new function is called only
+  when `hw_extra_timing.active` is set, which only a non-zero
+  extra-scanlines request sets; `apu_cycle()` itself is unchanged.
+- **Verified (2026-12-10, plan item 10 step 3):** with the patch applied,
+  the stock 2,895-frame playthrough frame log is **byte-identical** to the
+  step-0 baseline (patch inert at stock timing). With 262 extra lines the
+  total is 172,427,200 cycles (59,558/frame, ~2×) and the game still
+  leaves the title on the scripted START — f2250 (pre-START) and f2500
+  differ from stock by 17 and 13 pixels over 64, so no spurious press
+  fired in the added window on this vector. The honest limit: Crystalis
+  has no Bean-Ball-style held-menu vector yet, so the poll-in-window case
+  itself is gated by the sister project's measurement of the identical
+  code, plus stock inertness here.
+- **Afterlife:** upstreamable as-is (console hardware, not audio).
+  Ported from the sister project and renumbered; the patch file's header
+  is written for the engine's maintainers.
+- **Revive/drop:** if upstream splits the controller clock out of
+  `apu_cycle()` itself, this becomes redundant and should be dropped.
+
 **Archived patches** are recorded in
 [`archived/archived-patches.md`](archived/archived-patches.md), and `setup.sh`
 does not apply them — it globs `patches/*.patch` one level deep.

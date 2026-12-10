@@ -152,6 +152,31 @@ crop or widescreen presented.
    be 1 — the filter sizes the window, and its scale multiplies again.
    The stage prints this when a feature arms; it cannot read the scale.
 
+## Verifying PPU overclocking
+
+This one deliberately changes console timing, so the gates are about
+stock inertness, the applied count, and no spurious input — not about
+frame-log identity while it is on (that would contradict the feature).
+
+1. **Off is stock**: `--ppu-overclock 0` (and the feature disabled in a
+   catalog) leaves the playthrough `--frame-log` byte-identical to the
+   unmodded baseline. This is also patch 003's inertness proof: at stock
+   timing `apu_controller_cycle()` is never called.
+2. **The count lands**: at 262 lines the run's cycle total doubles
+   (~59,560/frame over `crys_playthrough`); the activation message and
+   the power-on `(applied)` line both print. A catalog-enabled run
+   (`scanlines` in `[feature.values]`) doubles the same way.
+3. **No spurious input**: on the playthrough vector the title still
+   leaves on the scripted START at f2400 — presented frames at f2250
+   (pre-START) and f2500 differ from stock by 17 and 13 pixels over 64,
+   i.e. the same title and the same post-START scene, not a press that
+   fired inside the added window. Invalid values (999, non-numeric)
+   refuse with exit 2.
+4. **Honest scope**: the measured gain here is segment-dependent
+   (intro ~40 frames ahead by f1250 at 262; gameplay mostly identical
+   at the same frame). Do not quote the sister game's work-tick gain
+   for this cart.
+
 ## Verifying the audio default (band-limited synthesis)
 
 Presentation of the audio stream only; the guest must not move.
@@ -174,7 +199,7 @@ Game checks cannot isolate engine regressions, so engine changes get both
 gates: (1) the co-simulation gate above; (2) the engine's own suite —
 **ask first**, it is upstream's gate and takes many minutes. The active
 patch posture (submodule dirty with exactly `001-frame-state-capture` and
-`002-game-default-audio-synthesis`, 89 insertions in 5 files) is recorded in
+`002-game-default-audio-synthesis` and `003-controller-clock-during-extra-scanlines`, 138 insertions in 8 files) is recorded in
 [`patches/active-patches.md`](../patches/active-patches.md); verify
 `git -C external/nesrecomp diff --stat` matches it line for line before
 and after any bump.
