@@ -13,7 +13,8 @@ widescreen activation, audio default), `src/crys_ws.c` (the widescreen
 decode/compositor), `src/crys_recon.c` (a diagnostic rebuild), and
 `src/crys_display.c` with `src/crys_crt_filter.c`, `src/crys_epx.c`,
 `src/crys_mmpx.c`, `src/crys_xbr.c` (the picture filters; the last four
-carry the third-party notices below), alongside `CMakeLists.txt`,
+carry the third-party notices below), `src/crys_cheats.c` (the cheat
+engine), alongside `CMakeLists.txt`,
 `src/game.toml` and the surrounding scripts — the licence above covers those.
 A `.nesmod` manifest package cannot be licensed separately from the code it
 declares, because it is a pointer, not an implementation.
@@ -26,9 +27,10 @@ declares, because it is a pointer, not an implementation.
 
 `external/nesrecomp` is a separate repository included as a pinned submodule and
 carries its own license and third-party attribution. Its working tree carries
-exactly three active patches, `001-frame-state-capture` (77 insertions),
-`002-game-default-audio-synthesis` (12 insertions) and
-`003-controller-clock-during-extra-scanlines` (49 insertions), all strictly
+exactly four active patches, `001-frame-state-capture` (77 insertions),
+`002-game-default-audio-synthesis` (12 insertions),
+`003-controller-clock-during-extra-scanlines` (49 insertions) and
+`004-menu-item-capacity` (1 line changed), all strictly
 additive and upstreamable as-is; see `patches/active-patches.md`.
 
 **recomp-ui**, the launcher and in-game menu for the windowed build
@@ -58,6 +60,39 @@ from `libretro/glsl-shaders`, ported to CPU C. MIT-licensed; the notice
 travels in the source file. (xBRZ implementations are GPL and are not used;
 EPX in `crys_epx.c` is implemented here from the published Scale3x rule
 table for the same reason.)
+
+**libretro-database**, the cheat-code collection
+<https://github.com/libretro/libretro-database>. Its
+`Crystalis (USA).cht` supplied the 132 entries in
+`cheats/Crystalis (USA, Europe).cht` (fetched 2026-12-10 at commit
+`c6bfd13`), all shipped disabled. **The upstream project's licence is
+CC BY-SA 4.0** — its only licence file, and not GPL — recorded here as a
+fact about *that project*. It is not a claim over our file: a cheat code
+is a short functional instruction ("hold this address at this value")
+with no expressive content of its own, and the file is ours in part.
+Nothing else from that repository is used or re-hosted, and no file of
+theirs is imported into `src/`. Its own project notes the cheat files
+are auto-generated and untested, which is why the entries are labelled
+unverified (see `cheats/README.md`) rather than presented as working
+codes — our cartridge dump also differs from the retail dump they were
+written against (research §12).
+
+**Cheat formats, decoders, and why no GPL source is in the tree.** The
+obvious references are GPL — RetroArch (`cheat_manager.c`, GPL-3.0) and
+libretro-fceumm (`src/cheat.c`, GPL-2.0) — and this project is PolyForm
+Noncommercial, so a transcribed GPL routine would be a problem for the
+whole repository rather than for one file. `src/crys_cheats.c` therefore
+implements published *specifications*, not those implementations: the
+Game Genie decoder implements the Code Masters / Galoob device's code
+encoding per the published technical notes (quoted in the source), the
+Pro Action Replay / GameShark decoder implements that layout's own
+convention of discarding the leading byte, and the `.cht` parser
+implements the documented RetroArch file layout. A file format and a
+code encoding are not copyrightable, and implementing a published
+scheme is not derivative of whichever project also implements it. The
+Game Genie decoder is verified against the notes' worked examples
+(`GOSSIP` → `$D1DD`/`$14`) by comparing the Game Genie spelling against
+the raw `AAAA:VV` spelling over a full run — identical `--hash-out`.
 
 **MesenCE**, the verification oracle
 

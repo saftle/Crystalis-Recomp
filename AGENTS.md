@@ -28,10 +28,17 @@ NVRAM at `$6000-$7FFF` (all header-derived; payload CRC32 `BBE393DB`).
   `crys_mmpx.c`, `crys_xbr.c`): picture filters — CRT/composite and the
   pixel-art upscaler, the last present stage over crop/widescreen output.
   Presentation only.
-- **Engine**: submodule pinned at pristine `2cd4149` carrying exactly three
+- **`src/crys_cheats.c`**: the cheat engine (RetroArch `.cht`, Game
+  Genie / PAR / raw spellings, in-game Cheats menu, TCP `cheats`
+  command). Separate unit because it is the one that **writes guest
+  RAM**; everything armed ships off, so off is byte-identical to stock.
+  Needs a `NESRECOMP_DEBUG_TCP=ON` build for the TCP command (the
+  build-cycle tree is configured that way).
+- **Engine**: submodule pinned at pristine `2cd4149` carrying exactly four
   additive patches, `001-frame-state-capture`,
-  `002-game-default-audio-synthesis` and
-  `003-controller-clock-during-extra-scanlines` (applied by `setup.sh`).
+  `002-game-default-audio-synthesis`,
+  `003-controller-clock-during-extra-scanlines` and
+  `004-menu-item-capacity` (applied by `setup.sh`).
 
 ## Run it
 
@@ -149,9 +156,9 @@ NVRAM at `$6000-$7FFF` (all header-derived; payload CRC32 `BBE393DB`).
   path too without `%`; every dump run gets its own `tmp/<what>/` folder.
 - MesenCE is the prebuilt oracle at `external/mesence/Mesen` (gitignored);
   headless runs need xvfb-run + a sandbox owning binary + `settings.json`.
-- `external/nesrecomp` tree is **expected dirty** with patches 001+002+003 only:
+- `external/nesrecomp` tree is **expected dirty** with patches 001+002+003+004 only:
   `git -C external/nesrecomp diff --stat` must match
-  `patches/active-patches.md` (138 insertions, 8 files). Anything beyond
+  `patches/active-patches.md` (139 insertions, 1 deletion, 9 files). Anything beyond
   that is ours to explain first. Never commit in submodules, and never
   edit `external/recomp-ui` in place — build it from the pinned revision.
 - The build only *adds* to `build-cycle/mods/` (`copy_directory` merges; a

@@ -1,15 +1,16 @@
 # Engine patches — Crystalis Recomp
 
 > The cycle backend builds and runs the stock ROM with two display mods
-> (`crystalis.overscan-crop`, `crystalis.widescreen`). Three engine patches
+> (`crystalis.overscan-crop`, `crystalis.widescreen`). Four engine patches
 > are active locally and upstreamable as-is; see
 > [`docs/plan.md`](../docs/plan.md) for what is verified and what is open.
 
 ## Engine patches
 
-**Three active**: [`001-frame-state-capture.patch`](001-frame-state-capture.patch),
-[`002-game-default-audio-synthesis.patch`](002-game-default-audio-synthesis.patch)
-and [`003-controller-clock-during-extra-scanlines.patch`](003-controller-clock-during-extra-scanlines.patch),
+**Four active**: [`001-frame-state-capture.patch`](001-frame-state-capture.patch),
+[`002-game-default-audio-synthesis.patch`](002-game-default-audio-synthesis.patch),
+[`003-controller-clock-during-extra-scanlines.patch`](003-controller-clock-during-extra-scanlines.patch)
+and [`004-menu-item-capacity.patch`](004-menu-item-capacity.patch),
 documented in [`active-patches.md`](active-patches.md). 001 adds an opt-in copy of
 the nametable, palette and pattern window as the frame **drew** them, because the
 live accessors return the *next* frame's state at a host callback on a frame
@@ -21,6 +22,11 @@ legacy default over a game's band-limited request while headless honours it.
 12 insertions, 0 deletions. 003 clocks the controller ports during the extra
 blank scanlines of a PPU overclock, where the audio clock is deliberately
 frozen; at stock timing it is never called. 49 insertions, 0 deletions.
+004 raises the runtime menu's item array from 128 to 512 rows: host rows,
+then the game's own menu items, then Mods rows, then Quit / Save states /
+Rewind all share that one array through a silently-refusing `add()`, so a
+game declaring ~200 per-entry rows (a cheat file) silently lost the
+trailing host rows, Save states included. 1 line changed.
 (The archived `002-window-follows-picture` below is a
 different, dormant patch with the same number in its own series.)
 
@@ -88,6 +94,7 @@ artefact + effect, findings in the body. For 001: *"cyc_render: opt-in
 capture of the frame's own nametables, palette and pattern window"*.
 For 002: *"cyc host: let a title declare its default audio synthesis"*.
 For 003: *"cyc apu: clock the controller ports during the extra blank scanlines"*.
+For 004: *"cyc ui: raise the runtime menu's item capacity"*.
 
 ## Reviving an archived patch
 

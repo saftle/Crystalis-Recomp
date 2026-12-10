@@ -177,6 +177,51 @@ frame-log identity while it is on (that would contradict the feature).
    at the same frame). Do not quote the sister game's work-tick gain
    for this cart.
 
+## Verifying the cheats
+
+Unlike the presentation mods, a cheat changes the guest on purpose — so
+every gate here is about the engine being correct, not about how it
+looks. (`src/crys_cheats.c`; the shipped file's provenance is in
+`cheats/README.md` and `NOTICE.md`.)
+
+1. **Off is byte-identical to stock.** With the default `.cht` loaded
+   (199 codes from its 132 entries, every row off) the boot60
+   `--frame-log` is byte-identical to the unmodded baseline, and the
+   exit report reads 0 freeze writes / 0 substitutions armed.
+2. **Codes land, read back from state — not from the log line.** A freeze
+   (`--cheat 03C1:FF`) shows `$FF` at `$03C1` in the frame log's RAM at
+   frame 59; a conditional (`03C1?00:FF`) lands while its compare holds
+   and (`03C1?42:FF` against zeroed RAM) leaves the stock byte alone.
+   Both directions, every time.
+3. **Game Genie ≡ raw.** `--cheat GOSSIP` (the technical notes' worked
+   example: `$D1DD` ← `$14`) and `--cheat D1DD:14` produce byte-identical
+   `--hash-out` over the same run. Never check the decoder with a copy
+   of itself in Python.
+4. **Undecodable codes are reported, not ignored** (`03C1:FG` prints
+   `cannot decode …` on stderr).
+5. **Arm/disarm over TCP.** The menu is a mouse widget no script can
+   drive, so the `cheats` TCP command (`op list|on|off|offall`) is the
+   gate: list shows the armed row, `off` reports `restored:1` and puts
+   the saved byte back, `offall` restores again. Two traps, both
+   measured: the command is **`cheats`**, not `cheat` — the engine's own
+   QA poke command took `cheat` first and dispatch returns the first
+   match, so a duplicate registration is silently never served; and TCP
+   needs a `NESRECOMP_DEBUG_TCP=ON` build (build-cycle is configured
+   that way; a build without it refuses `--tcp` with exit 2).
+
+6. **The menu still has its host rows.** With 199 cheat rows the menu's
+   host array (built-ins → game rows → Mods rows → Quit/Save
+   states/Rewind, into one fixed array) overflowed at 128 and silently
+   dropped Save states — patch 004 raises it to 512. Gate:
+   a windowed menu screenshot shows the System section and its Save
+   states row with the full cheat file loaded.
+7. **Rows toggle individually.** Toggling one menu row changes only
+   that row (windowed screenshot gate). The row key's prefix length is
+   derived from the literal (`sizeof("crys.cheat.") - 1`), never a hand
+   count — the sister project's `sdb.` prefix is one char shorter, and
+   a stale constant makes every row parse as index 0, so all rows
+   mirror each other.
+
 ## Verifying the audio default (band-limited synthesis)
 
 Presentation of the audio stream only; the guest must not move.
@@ -199,7 +244,7 @@ Game checks cannot isolate engine regressions, so engine changes get both
 gates: (1) the co-simulation gate above; (2) the engine's own suite —
 **ask first**, it is upstream's gate and takes many minutes. The active
 patch posture (submodule dirty with exactly `001-frame-state-capture` and
-`002-game-default-audio-synthesis` and `003-controller-clock-during-extra-scanlines`, 138 insertions in 8 files) is recorded in
+`002-game-default-audio-synthesis`, `003-controller-clock-during-extra-scanlines` and `004-menu-item-capacity`, 139 insertions and 1 deletion in 9 files) is recorded in
 [`patches/active-patches.md`](../patches/active-patches.md); verify
 `git -C external/nesrecomp diff --stat` matches it line for line before
 and after any bump.

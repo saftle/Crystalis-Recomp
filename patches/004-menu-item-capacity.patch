@@ -1,0 +1,26 @@
+cyc ui: raise the runtime menu's item capacity
+
+The menu's item array held 128 rows. Host rows are added first, then
+the game's own menu_items, then the Mods rows, and finally Quit, Save
+states and Rewind -- all through an add() that silently returns when
+the array is full. A game that declares per-entry menu rows (a cheat
+file with ~200 codes) therefore filled the array during its own rows
+and silently lost every trailing host row, Save states included, with
+nothing in the log to say why.
+
+512 rows is still a fixed, trivially sized buffer; games with few
+rows are unaffected, since only the capacity changes.
+
+diff --git a/runner/cyc/cyc_ui_menu.c b/runner/cyc/cyc_ui_menu.c
+index b08c01c..7ad0f3c 100644
+--- a/runner/cyc/cyc_ui_menu.c
++++ b/runner/cyc/cyc_ui_menu.c
+@@ -31,7 +31,7 @@
+ 
+ static RecompRuntimeUi *s_ui;
+ static CycUiHost s_host;
+-static RecompRuntimeUiItem s_items[128];
++static RecompRuntimeUiItem s_items[512];
+ static size_t s_item_count;
+ static unsigned s_axes;
+ 

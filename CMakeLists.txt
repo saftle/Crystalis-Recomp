@@ -61,6 +61,7 @@ nesrecomp_add_cycle_game(nes_game
                 "${CMAKE_CURRENT_LIST_DIR}/src/crys_epx.c"
                 "${CMAKE_CURRENT_LIST_DIR}/src/crys_mmpx.c"
                 "${CMAKE_CURRENT_LIST_DIR}/src/crys_xbr.c"
+                "${CMAKE_CURRENT_LIST_DIR}/src/crys_cheats.c"
     ${options})
 
 # The picture filters are hot: the CRT filter runs over nine output pixels
@@ -91,4 +92,6 @@ endif()
 add_custom_command(TARGET nes_game POST_BUILD
     COMMAND "${CMAKE_COMMAND}" -E copy_directory
         "${CMAKE_CURRENT_LIST_DIR}/mods" "$<TARGET_FILE_DIR:nes_game>/mods"
-    COMMENT "Preloading mod packages beside nes_game")
+    COMMAND "${CMAKE_COMMAND}" -E copy_directory
+        "${CMAKE_CURRENT_LIST_DIR}/cheats" "$<TARGET_FILE_DIR:nes_game>/cheats"
+    COMMENT "Preloading mod packages and cheats beside nes_game")

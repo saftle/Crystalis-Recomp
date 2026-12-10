@@ -17,7 +17,7 @@ You bring the ROM. Nothing from the cartridge ships here.
 | **Timing** | ~29,780 cycles/frame against an NTSC model value of 29,780.5 |
 | **Verified against** | MesenCE 2.2.1 — a 60-frame boot (CIRAM and OAM byte-exact) **and** two played sessions (2,895 and 14,434 frames; picture median 15 px over 1,085 gameplay frames). Byte state diverges progressively in both — every class understood, none visible. See [Verification](#verification) |
 | **Mods** | five, all off by default — an overscan crop (248×222) and widescreen (16:9 / 21:9 / 32:9) with the map in the side margins, decoded from ROM ahead of the camera, which are mutually exclusive; plus CRT/composite and pixel-art upscaler filters that compose with either, and a PPU-overclock timing change |
-| **Engine patches** | three — `001-frame-state-capture`, an opt-in copy of the frame's own nametables/palette/CHR window (the live accessors return the *next* frame's state at a frame boundary); `002-game-default-audio-synthesis`, which lets this title declare band-limited audio as its default below the player's saved choice; and `003-controller-clock-during-extra-scanlines`, which keeps the pad clocked while a PPU overclock's added lines freeze the audio clock. All strictly additive and upstreamable as-is; see [`patches/active-patches.md`](patches/active-patches.md) |
+| **Engine patches** | four — `001-frame-state-capture`, an opt-in copy of the frame's own nametables/palette/CHR window (the live accessors return the *next* frame's state at a frame boundary); `002-game-default-audio-synthesis`, which lets this title declare band-limited audio as its default below the player's saved choice; `003-controller-clock-during-extra-scanlines`, which keeps the pad clocked while a PPU overclock's added lines freeze the audio clock; and `004-menu-item-capacity`, which raises the runtime menu's row array so a per-entry cheat menu cannot silently crowd out Quit/Save states. All strictly additive and upstreamable as-is; see [`patches/active-patches.md`](patches/active-patches.md) |
 | **Open bugs** | none known in gameplay — caveats are the verification bound above and plan items 6b/8 (an engine accessor bug that does not affect the shipped features, and the unmeasured anchor horizon) |
 
 Built with [NESRecomp](https://github.com/mstan/nesrecomp) by Matthew Stanley.
@@ -135,6 +135,7 @@ off, the build is byte-identical to the unmodded game.
 | **CRT / Composite** | JVC-style phosphor mask, composite bleed, halation and bloom over the presented picture (3× alone, 1:1 over the upscaler). Presentation only |
 | **Upscaler** | EPX (3×), MMPX (2×) or xBR level 2/3 (2×–4×) pixel-art scaling of the presented picture. Presentation only; set the window scale to 1 (the scaler *is* the scale) |
 | **PPU overclocking** | Extra blank scanlines before the NMI (0–262), giving the guest more CPU time per frame. Deliberately changes console timing — off by default, not hardware-accurate; measured on this cart, the story intro runs ~40 frames ahead at 262 lines |
+| **Cheats** | RetroArch `.cht` files (132 entries shipped, all off — one in-game menu row each): freezes, conditional writes, Game Genie / Pro Action Replay spellings. This one writes guest RAM on purpose; off is byte-identical to stock |
 
 ## What this recomp adds
 
@@ -180,6 +181,31 @@ story intro runs ~40 frames ahead by f1250, gameplay frames are mostly
 picture-identical at the same frame, and the title still leaves on the
 scripted START — no spurious input (patch 003 keeps the pad clocked
 inside the added window).
+
+### Cheats
+
+*In-game menu → Cheats (`cheats/Crystalis (USA, Europe).cht`, beside the
+executable; `--cheat CODE`, `--cheats FILE`, `--no-cheats`)*
+
+RetroArch `.cht` cheats: every code in the file is a row in the in-game
+Cheats menu, all off to begin with, holding RAM freezes, conditional
+writes (`AAAA?CC:VV`), and Game Genie / Pro Action Replay spellings —
+plus codes written for any libretro NES core, which load unchanged. The
+132 shipped entries come from libretro-database and are **unverified**
+(that project calls its files auto-generated; several are duplicates at
+different values — see `cheats/README.md` for provenance). Turning a
+freeze off puts back the byte the machine held when the cheat first
+wrote it.
+
+**This one is not hardware-accurate, and it changes the game.** An armed
+cheat writes the machine's RAM (or substitutes a byte the CPU reads out
+of PRG ROM), so a save state or vector made with one armed does not
+compare against a stock one. That is why nothing is armed by default:
+every row ships off, and with everything off the build is
+byte-identical to stock (measured). A Game Genie code here changes the
+constants the game compares against and the data it reads — it cannot
+retarget an instruction, because opcodes are already `goto` in the
+recompiled code (`cheats/README.md` has the long version).
 
 ### Overscan crop
 

@@ -98,7 +98,13 @@
     MMC3 support itself needed no patch at this pin), stock log
     identical with the feature off, ~2× cycles/frame at 262 lines, no
     spurious title-leave; measured gain is segment-dependent (intro
-    ~40f ahead), not the sister game's tick gain.
+    ~40f ahead), not the sister game's tick gain. Step 4 done: cheats
+    (`src/crys_cheats.c`, libretro `.cht` with the libretro-database
+    file shipped in `cheats/`), off = stock byte-identical, freeze/
+    conditional/GG≡raw/TCP-disarm gates measured (see
+    `docs/verification.md`). Found testing it: 199 cheat rows overflowed
+    the menu's 128-row array and silently dropped Save states — patch
+    004 raises it to 512, System section verified present.
 
 ## Completed items
 

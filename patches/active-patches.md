@@ -121,6 +121,33 @@ Patches applied to `external/nesrecomp` by `setup.sh`, in filename order. See
 - **Revive/drop:** if upstream splits the controller clock out of
   `apu_cycle()` itself, this becomes redundant and should be dropped.
 
+## 004_menu-item-capacity.patch (active 2026-12-10)
+
+- **What:** `s_items[128]` → `s_items[512]` in `runner/cyc/cyc_ui_menu.c`.
+  **1 insertion, 1 deletion, 1 file.**
+- **Why written:** the runtime menu's rows all share one fixed array —
+  host rows first, then the game's `menu_items`, then the Mods rows, then
+  Quit, Save states and Rewind — through an `add()` that silently
+  returns when full. The sister project's cheat menu adds ~19 rows and
+  never reaches the cap; this project's shipped cheat file expands to
+  199 codes, which filled the array during the game's own rows and
+  silently dropped every trailing host row, Save states included
+  (reported from play, step 4 testing). 512 is still a fixed, trivially
+  sized buffer; games with few rows are unaffected.
+- **Blast radius:** capacity only. No row's content, order or handling
+  changes; a menu that fit in 128 renders identically.
+- **Verified (2026-12-10):** windowed menu screenshot (xvfb, TCP
+  `window_size` + `menu open` + ui screenshot) with the full 199-row
+  cheat file loaded shows the **System** section in the menu's section
+  list — every System row (Quit, Save states, Rewind) is added after
+  the game's rows, so the section's presence proves they fit. Stock
+  frame-log gates for step 4 were run on the same build before this
+  patch and are unaffected (the patch touches only menu construction).
+- **Afterlife:** upstreamable as-is. The silent-drop behaviour is the
+  real defect; a fuller fix (log on drop, or dynamic growth) is
+  upstream's call.
+- **Revive/drop:** if upstream sizes the array dynamically, drop this.
+
 **Archived patches** are recorded in
 [`archived/archived-patches.md`](archived/archived-patches.md), and `setup.sh`
 does not apply them — it globs `patches/*.patch` one level deep.
