@@ -40,6 +40,7 @@ Framework questions belong upstream; game-specific issues belong here.
 ## Table of Contents
 
 - [Features](#features)
+- [Releases](#releases)
 - [Quick start](#quick-start)
 - [What this recomp adds](#what-this-recomp-adds)
   - [Overscan crop](#overscan-crop)
@@ -59,6 +60,47 @@ Framework questions belong upstream; game-specific issues belong here.
 ---
 
 # Playing
+
+## Releases
+
+Prebuilt binaries are published on the
+[releases page](https://github.com/saftle/Crystalis-Recomp/releases):
+
+| File pattern | What it needs |
+|---|---|
+| `crystalis-recomp-1.0.0-*.AppImage` | nothing — one file: `chmod +x` it and run it |
+| `crystalis-recomp-1.0.0-*.tar.gz` | SDL2 and OpenGL |
+| `crystalis-recomp-1.0.0-*.zip` | nothing — unpack and run `CrystalisRecomp.exe` |
+| `crystalis-recomp-1.0.0-*.flatpak` | the Freedesktop 26.08 runtime (e.g. from Flathub) |
+
+**No ROM is included, and none is needed to install.** Start the game and the
+launcher asks for your own copy, then verifies it against the cartridge
+identity compiled into the binary.
+
+Where the launcher keeps its settings depends on how you installed it:
+
+| Install | Settings, mod state and the picked ROM path |
+|---|---|
+| Tarball / Windows ZIP | next to the executable, in the folder you unpacked it into |
+| AppImage | in a `.crystalis-recomp` folder next to the `.AppImage` (the writable copy the launcher runs from) |
+| Flatpak | `~/.var/app/org.saftle.CrystalisRecomp/data/crystalis-recomp/` |
+
+Two things worth knowing about the packaged builds:
+
+- **The AppImage writes its settings next to itself**, in a
+  `.crystalis-recomp` folder holding the writable copy it runs from.
+  Delete that folder to reset the launcher to its defaults.
+- **The launcher shows project-original box art**, drawn for this port by
+  `tools/release/make_boxart.py` from a screenshot of this build. Replace
+  `assets/img/boxart.tga` with a 24-bit TGA of your own to change it. The
+  retail cover is not shipped: it carries the Nintendo Seal of Quality and
+  the line *"Licensed by Nintendo for Play on The Nintendo Entertainment
+  System"*, and this program is neither licensed nor endorsed by Nintendo.
+  (Releases are built by hand on the maintainer's machine — see
+  `tools/release/README.md` — because the build recompiles your ROM copy;
+  it never leaves that machine.)
+
+Building it yourself instead? [Quick start](#quick-start) below.
 
 ## Quick start
 
@@ -820,8 +862,10 @@ exception: a presented frame, for identification — see above.) The licence in
 this repository covers the source code here and grants no rights to the game
 itself. What a build produces is a
 statically recompiled build of the original 6502 code, which is inherent to
-static recompilation. **No prebuilt binary is distributed here** — the generated
-C, the built executable and the build directory are all gitignored.
+static recompilation. The generated C and the build directory are gitignored,
+and no prebuilt binary is committed here — the [releases page](https://github.com/saftle/Crystalis-Recomp/releases)
+carries the built ones (no ROM and no game assets in them: see
+[Releases](#releases) above).
 
 ## License
 

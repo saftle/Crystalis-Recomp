@@ -167,13 +167,13 @@ original item number. Brief status:
 
 ## Deferred
 
-- **A release chain.** The sister project ships hand-built releases
-  (Linux/Windows/AppImage/Flatpak, ROM never leaves the owning machine;
-  `tools/release/` there). Crystalis has no `VERSION`, no packaging, and
-  no prebuilt binaries — the README states none are distributed. Taking
-  the sister's chain wholesale would be a project of its own; the
-  decision (whether Crystalis releases binaries at all, and through what
-  route) is deliberately not made here.
+- **A release chain.** Implemented in `tools/release/` on the sister's
+  design (one `release.sh`: Linux tarball, AppImage, Windows ZIP via mingw
+  cross build + Wine gates, Flatpak; ROM never leaves this machine; no CI
+  release workflow). Published as v1.0.0 (2026-12-10) — the first release,
+  published with its notes saying plainly that it has not been fully
+  playtested yet. Publishing is `tools/release/release.sh --publish`
+  (tag + GitHub release) from a clean tree.
 
 - **Third-party TAS replay (arbitrary power-on RAM).** The three
   published 100% TASes need FCEUX's `0000FFFF` fill, which neither side

@@ -53,6 +53,11 @@ NVRAM at `$6000-$7FFF` (all header-derived; payload CRC32 `BBE393DB`).
   `003-controller-clock-during-extra-scanlines` and
   `004-menu-item-capacity` (applied by `setup.sh`).
 
+- **Release builds** (`tools/release/`): one `release.sh` builds the four
+  artifacts (Linux tarball, AppImage, Windows ZIP via mingw cross build,
+  Flatpak) on this machine from the local ROM; nothing is published without
+  an explicit `--publish`, and there is no release workflow in CI.
+
 ## Run it
 
 ```bash

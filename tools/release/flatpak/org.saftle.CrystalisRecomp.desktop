@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Crystalis Recomp
+Comment=Crystalis (USA, Europe), recompiled cycle-accurately
+Exec=@EXE@
+Icon=org.saftle.CrystalisRecomp
+Categories=Game;
+Terminal=false

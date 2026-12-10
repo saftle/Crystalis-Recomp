@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>org.saftle.CrystalisRecomp</id>
+  <name>Crystalis Recomp</name>
+  <summary>Crystalis (USA, Europe), recompiled cycle-accurately</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>PolyForm-Noncommercial-1.0.0</project_license>
+  <description>
+    <p>
+      Crystalis for the NES, recompiled: the game's 6502 code is
+      translated ahead of time into native code and run cycle-accurately,
+      with the picture, sound and music the original cartridge produces.
+    </p>
+    <p>
+      The game needs no ROM to install, but it needs one to play: the
+      launcher asks for your own copy of Crystalis (USA, Europe) at first
+      launch and verifies it. No ROM is bundled.
+    </p>
+    <p>
+      This port also adds seven optional enhancements, all off by default:
+      an overscan crop and a widescreen presentation (mutually exclusive),
+      CRT/composite and pixel-art upscaler picture filters, PPU
+      overclocking, sprite-limit removal, and an experimental diorama view.
+    </p>
+  </description>
+  <launchable type="desktop-id">org.saftle.CrystalisRecomp.desktop</launchable>
+  <url type="homepage">https://github.com/saftle/Crystalis-Recomp</url>
+  <developer_name>Saftle</developer_name>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="1.0.0" date="2026-12-10"/>
+  </releases>
+</component>

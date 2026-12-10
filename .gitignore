@@ -9,11 +9,14 @@ __pycache__/
 # (The pre-commit self-check in AGENTS.md still greps tracked files for .nes, as
 # a backstop for a ROM landing outside this folder.)
 /roms/
-# Blanket ignores anywhere in the tree (the sister project's lines, verbatim):
-# a ROM or archive that lands outside roms/ must stay untracked, not merely
+# ROM files (the sister project's blanket ignores, NES-relevant subset): a
+# ROM or archive that lands outside roms/ must stay untracked, not merely
 # un-added.
 **/*.nes
+**/*.fds
 **/*.zip
+**/*.7z
+**/*.rar
 
 # Assembly output
 *.asm
@@ -24,6 +27,12 @@ __pycache__/
 build-cycle/
 build-cyc-*/
 build-diag/
+# Release staging and archives (anchored to the repo root: an unanchored
+# "release/" would swallow tools/release/ as well). See tools/release/.
+/release/
+/build-release/
+# A player's own box art, used by the release build when it is present.
+/art/
 **/bin/
 **/obj/
 **/*.o
@@ -38,6 +47,9 @@ build-diag/
 **/*.bin
 **/*.pal
 **/*.tga
+# ...but the launcher's own art is tracked: the hero image on the left of the
+# launcher. A player's own scan (art/boxart.tga) is not -- see tools/release/.
+!docs/assets/*.tga
 
 # IDE / editor
 .idea/
@@ -55,6 +67,8 @@ Thumbs.db
 *.exe
 *.manifest
 *.pdb
+*.pch
+*.res
 *.ilk
 *.idb
 *.ipch
@@ -78,6 +92,9 @@ cmake_install.cmake
 Makefile
 *.cmake
 **/CMakeFiles/
+# ...but the hand-written CMake toolchain file is source, not cache: the
+# blanket *.cmake above is for CMake's own generated files.
+!tools/release/mingw-toolchain.cmake
 
 # Auto-generated CSVs from NESRecomp
 *_auto_entries.csv
@@ -128,3 +145,5 @@ tas/*.tas.json
 
 # Mesen raw frame dumps (P6 screenshots from oracle/TAS scripts)
 *.ppm
+# flatpak-builder cache (regenerable; left behind when a build is interrupted)
+.flatpak-builder/

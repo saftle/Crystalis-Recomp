@@ -32,9 +32,43 @@ set(NESRECOMP_BOXART "" CACHE FILEPATH "Launcher box art, 24-bit .tga (optional)
 # Mod manifests target this id plus the image identity (CRC-32 of the cartridge
 # payload after the iNES header): "bbe393db" for roms/Crystalis (USA, Europe).nes.
 set(NESRECOMP_GAME_ID "crystalis" CACHE STRING "Id mod manifests target")
+# The executable's FILE name. The CMake target stays "nes_game" -- that is
+# the engine's convention, and this project's own tools and gates refer to
+# build-cycle/nes_game -- but the SHIPPED file can carry the project's name.
+# A release build passes -DNESRECOMP_EXE_NAME=CrystalisRecomp.
+set(NESRECOMP_EXE_NAME "nes_game" CACHE STRING "Name of the built executable")
 option(NESRECOMP_HEADLESS "Build without SDL window/audio support" OFF)
 
 include("${CMAKE_CURRENT_LIST_DIR}/external/nesrecomp/runner/cyc/project.cmake")
+
+# Release identity. The engine declares NESRECOMP_GAME_VERSION and
+# NESRECOMP_BUILD_REVISION as cache variables and bakes them into the binary
+# (CYC_BUILD_VERSION / CYC_BUILD_REVISION), where the startup log and the
+# launcher's diagnostics read them. Fill them in from the repo's VERSION file
+# and from git, unless the caller set them explicitly.
+if(NOT NESRECOMP_GAME_VERSION OR NESRECOMP_GAME_VERSION STREQUAL "development")
+    set(CRYS_VERSION "development")
+    if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/VERSION")
+        file(STRINGS "${CMAKE_CURRENT_LIST_DIR}/VERSION" CRYS_VERSION LIMIT_COUNT 1)
+        string(STRIP "${CRYS_VERSION}" CRYS_VERSION)
+    endif()
+    if(CRYS_VERSION)
+        set(NESRECOMP_GAME_VERSION "${CRYS_VERSION}" CACHE STRING "Game release version" FORCE)
+    endif()
+endif()
+if(NOT NESRECOMP_BUILD_REVISION OR NESRECOMP_BUILD_REVISION STREQUAL "unknown")
+    find_program(CRYS_GIT git)
+    if(CRYS_GIT)
+        execute_process(COMMAND "${CRYS_GIT}" rev-parse --short HEAD
+            WORKING_DIRECTORY "${CMAKE_CURRENT_LIST_DIR}"
+            RESULT_VARIABLE CRYS_GIT_RESULT OUTPUT_VARIABLE CRYS_GIT_OUT
+            OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+        if(CRYS_GIT_RESULT EQUAL 0 AND CRYS_GIT_OUT)
+            set(NESRECOMP_BUILD_REVISION "${CRYS_GIT_OUT}" CACHE STRING "Source revision in diagnostic logs" FORCE)
+        endif()
+    endif()
+endif()
+message(STATUS "nes_game: version ${NESRECOMP_GAME_VERSION}, revision ${NESRECOMP_BUILD_REVISION}")
 
 set(options "")
 if(NESRECOMP_HEADLESS)
@@ -67,6 +101,13 @@ nesrecomp_add_cycle_game(nes_game
                 "${CMAKE_CURRENT_LIST_DIR}/src/crys_flicker.c"
                 "${CMAKE_CURRENT_LIST_DIR}/src/crys_diorama.c"
     ${options})
+
+# The executable's file name. OUTPUT_NAME, not the target's name: renaming
+# the target would move build-cycle/nes_game and break every tool and gate
+# that refers to it.
+if(NOT NESRECOMP_EXE_NAME STREQUAL "nes_game")
+    set_target_properties(nes_game PROPERTIES OUTPUT_NAME "${NESRECOMP_EXE_NAME}")
+endif()
 
 # The picture filters are hot: the CRT filter runs over nine output pixels
 # for every picture pixel, the scalers over four to sixteen, on every

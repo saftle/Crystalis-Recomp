@@ -54,6 +54,7 @@ jobs:
           for f in tools/frame_gen/run_frames.sh tools/play_record.sh; do
             [ -e "$f" ] && bash -n "$f"
           done
+          bash -n tools/release/*.sh tools/release/appimage/*.sh
           echo "shell scripts OK"
 
       - name: Python compiles
