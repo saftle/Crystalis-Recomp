@@ -24,7 +24,7 @@ NVRAM at `$6000-$7FFF` (all header-derived; payload CRC32 `BBE393DB`).
 - **`src/crys_recon.c`**: frame-capture playfield rebuild, retained as a
   diagnostic (the SDB-style reconstruction; shipped margins decode the
   location instead — see `docs/widescreen.md`).
-- **Engine**: submodule pinned at pristine `2b4fcdb` carrying exactly one
+- **Engine**: submodule pinned at pristine `2cd4149` carrying exactly one
   additive patch, `001-frame-state-capture` (applied by `setup.sh`).
 
 ## Run it

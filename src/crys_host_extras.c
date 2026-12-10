@@ -168,7 +168,7 @@
 #include "cyc_host_extras.h"
 #include "cyc_core.h"
 #include "cyc_mod.h"
-#include "cyc_png.h"
+#include "retro_presentation/png.h"
 #include "cyc_render.h"
 #include "cyc_video.h"
 
@@ -1105,13 +1105,13 @@ static void crys_frame_end(void *ctx)
                     char nm[256];
                     static uint32_t diff[256 * 240];
                     snprintf(nm, sizeof nm, "tmp/ws-fix/recon_%05ld.png", s_frame);
-                    cyc_write_png(nm, recon, 256, 240);
+                    rp_png_write_argb(nm, recon, 256, 240, 256);
                     snprintf(nm, sizeof nm, "tmp/ws-fix/cap_%05ld.png", s_frame);
-                    cyc_write_png(nm, cap, 256, 240);
+                    rp_png_write_argb(nm, cap, 256, 240, 256);
                     for (int i = 0; i < 256 * 240; i++)
                         diff[i] = (i % 256 < 192 && recon[i] != cap[i]) ? 0xFFFFFFFFu : 0xFF000000u;
                     snprintf(nm, sizeof nm, "tmp/ws-fix/diff_%05ld.png", s_frame);
-                    cyc_write_png(nm, diff, 256, 240);
+                    rp_png_write_argb(nm, diff, 256, 240, 256);
                 }
             } else {
                 fprintf(stderr, "crys: no background capture to compare against\n");

@@ -20,7 +20,7 @@
 - **Mods**: two ship, both off by default, mutually exclusive — overscan
   crop (248×222) and widescreen (16:9/21:9/32:9, §23 location decode
   ahead included, margin sprites captured + synthesised).
-- **Engine**: submodule pinned pristine `2b4fcdb`, one active additive
+- **Engine**: submodule pinned pristine `2cd4149`, one active additive
   patch (`001-frame-state-capture`, upstreamable as-is).
 - **Capture tooling**: `tools/play_record.sh` records a played session as
   a vector **and** pins the machine with save states

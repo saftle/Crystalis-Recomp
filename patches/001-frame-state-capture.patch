@@ -22,10 +22,10 @@ identical live read, so a game that does not enable it is unaffected.
   uint32_t cyc_render_frame_color(int entry);
 
 diff --git a/runner/cyc/cyc_render.c b/runner/cyc/cyc_render.c
-index 63a1d65..8d5f965 100644
+index ca3cde0..6125480 100644
 --- a/runner/cyc/cyc_render.c
 +++ b/runner/cyc/cyc_render.c
-@@ -89,6 +89,63 @@ uint8_t cyc_render_nametable(uint16_t a)
+@@ -98,6 +98,63 @@ uint8_t cyc_render_nametable(uint16_t a)
  
  uint8_t cyc_render_palette(int entry) { return ppu.palette[entry & 31] & 0x3F; }
  
@@ -90,21 +90,21 @@ index 63a1d65..8d5f965 100644
  {
      unsigned emphasis = hw_frame_lines[239].mask >> 5;
 diff --git a/runner/cyc/cyc_render.h b/runner/cyc/cyc_render.h
-index 8a54396..468819b 100644
+index a7914b0..f4cf83b 100644
 --- a/runner/cyc/cyc_render.h
 +++ b/runner/cyc/cyc_render.h
-@@ -87,6 +87,22 @@ uint8_t  cyc_render_palette(int entry);           /* palette RAM $3F00 + entry (
- /* A palette RAM entry as ARGB, with the emphasis the picture's last line had. */
- uint32_t cyc_render_color(int entry);
+@@ -103,6 +103,22 @@ uint32_t cyc_render_color(int entry);
+ /* A six-bit NES color value, using the picture's emphasis. No palette write. */
+ uint32_t cyc_render_color_value(uint8_t value);
  
 +/* ---- the frame's own nametables, palette and pattern window ----
 + *
-+ * The three accessors above read LIVE state, which at a frame boundary is the
-+ * state the NEXT frame will be drawn from: a game writes its tiles, palette and
-+ * CHR banking in vblank, so a host callback there sees the previous frame's
-+ * map. These read the state the current frame was DRAWN from, captured at dot 1
-+ * of line 0. Off until enabled, and then every one of them is the identical live
-+ * read, so a game that does not enable this is unaffected.
++ * The chr/nametable/palette accessors above read LIVE state, which at a frame
++ * boundary is the state the NEXT frame will be drawn from: a game writes its
++ * tiles, palette and CHR banking in vblank, so a host callback there sees the
++ * previous frame's map. These read the state the current frame was DRAWN from,
++ * captured at dot 1 of line 0. Off until enabled, and then every one of them is
++ * the identical live read, so a game that does not enable this is unaffected.
 + */
 +void     cyc_render_capture_frame_state(bool enabled);
 +void     cyc_render_capture_frame_state_now(void);     /* from the PPU, at line 0 */
@@ -117,10 +117,10 @@ index 8a54396..468819b 100644
  enum {
      CYC_TILE_HFLIP  = 1,
 diff --git a/runner/cyc/hw_ppu.c b/runner/cyc/hw_ppu.c
-index 4de4b07..02b6625 100644
+index cf5a096..379cf8b 100644
 --- a/runner/cyc/hw_ppu.c
 +++ b/runner/cyc/hw_ppu.c
-@@ -52,6 +52,10 @@ static inline void capture_line(int sl)
+@@ -96,6 +96,10 @@ static inline void capture_line(int sl)
      l->ctrl = (uint8_t)(ppu.sprite_table << 3 | ppu.bg_table << 4 | ppu.sprite16 << 5);
      l->mask = (uint8_t)(ppu.greyscale | ppu.show_bg8 << 1 | ppu.show_spr8 << 2 | ppu.show_bg << 3 | ppu.show_spr << 4 |
                          ppu.emphasis << 5);
