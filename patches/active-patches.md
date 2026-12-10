@@ -48,6 +48,43 @@ Patches applied to `external/nesrecomp` by `setup.sh`, in filename order. See
 - **Revive/drop:** if upstream grows a general per-frame snapshot, this becomes
   redundant and should be dropped, not kept alongside it.
 
+## 002_game-default-audio-synthesis.patch (active 2026-12-10)
+
+- **What:** one field on `CycHostExtras` — `audio_synthesis_default`, a
+  `CycAudioSynthesis` value whose zero is the engine default (legacy) — and a
+  seed in `cyc_sdl_prelaunch()`: before `config.ini` is loaded, the host
+  copies the declared default into `s_set.audio_synthesis`. **12 insertions,
+  0 deletions, 2 files.** Numbering note: the archived
+  `002-window-follows-picture` is a different, dormant patch; the active
+  series is numbered by application order.
+- **Why written:** the band-limited synthesizer itself is already upstream
+  at this pin, selectable per game with `cyc_set_audio_synthesis()` — but
+  `apply_settings()` applies the saved `[Audio] Synthesis` setting at window
+  creation, before the audio device opens, so a title's declared preference
+  is silently overridden by the legacy default in the window while headless
+  honours it: one binary, two sounds. This title ships the band-limited
+  synthesis as its passive default (`src/crys_host_extras.c` declares it and
+  requests it at power-on; `CRYS_AUDIO_SYNTH=legacy|boxcar` keeps the A/B).
+- **Blast radius:** none for a game that declares nothing — the zero value
+  is today's behaviour, and the seed runs before the config load, so a saved
+  `Synthesis` key (the player's menu choice) always wins over the title's
+  declaration.
+- **Verified (2026-12-10, plan item 10 step 1):** headless frame logs
+  byte-identical to the step-0 baseline with the feature in force (boot60
+  and the 2,895-frame playthrough, SHA-256 unchanged); `--hash-out`
+  byte-identical between band-limited (default) and `CRYS_AUDIO_SYNTH=legacy`
+  over the playthrough; WAVs differ by exactly **31 samples** (the fixed
+  lookahead; 2,312,097 vs 2,312,128), correlation 0.998661 at lag 0,
+  RMS 671.6 vs 665.3, peak 8772 vs 8524. Windowed (xvfb, `--exit-after`):
+  a keyless config persists `Synthesis = band-limited`; a config carrying
+  `Synthesis = legacy` stays legacy. Both exit 0.
+- **Afterlife:** upstreamable as-is — the companion to the upstream
+  band-limited synthesizer that its saved selector always needed. Ported
+  from the sister project (its patch 007) and renumbered; the patch file's
+  header is written for the engine's maintainers.
+- **Revive/drop:** if upstream grows a title-default synthesis declaration,
+  this becomes redundant and should be dropped, not kept alongside it.
+
 **Archived patches** are recorded in
 [`archived/archived-patches.md`](archived/archived-patches.md), and `setup.sh`
 does not apply them — it globs `patches/*.patch` one level deep.

@@ -129,13 +129,29 @@ Full gates in [`widescreen.md`](widescreen.md) §23.8; the standing checks:
 5. Measure with `--present-out --present-every 1` only. At any other
    stride the compositor is skipped and counts are meaningless.
 
+## Verifying the audio default (band-limited synthesis)
+
+Presentation of the audio stream only; the guest must not move.
+
+1. **Guest untouched**: `--hash-out` over `crys_playthrough` byte-identical
+   between the default (band-limited) and `CRYS_AUDIO_SYNTH=legacy`;
+   `--frame-log` byte-identical to the step-0 baseline (plan item 10).
+2. **The modes actually differ**: `--wav-out` sample counts differ by
+   exactly 31 (the synthesizer's fixed lookahead) over the same run, at
+   lag-0 correlation ~0.999. Identical WAVs mean the power-on request
+   never landed — check that first.
+3. **The saved choice wins** (patch 002's whole point): a windowed run
+   (`xvfb-run`, `--exit-after`) with a keyless config persists
+   `Synthesis = band-limited`; a config carrying `Synthesis = legacy`
+   stays legacy. Measure the persisted key, not the sound.
+
 ## Engine-change procedure (submodule bumps)
 
 Game checks cannot isolate engine regressions, so engine changes get both
 gates: (1) the co-simulation gate above; (2) the engine's own suite —
 **ask first**, it is upstream's gate and takes many minutes. The active
-patch posture (submodule dirty with exactly `001-frame-state-capture`,
-77 insertions) is recorded in
+patch posture (submodule dirty with exactly `001-frame-state-capture` and
+`002-game-default-audio-synthesis`, 89 insertions in 5 files) is recorded in
 [`patches/active-patches.md`](../patches/active-patches.md); verify
 `git -C external/nesrecomp diff --stat` matches it line for line before
 and after any bump.

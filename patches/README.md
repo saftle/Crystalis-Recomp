@@ -1,18 +1,24 @@
 # Engine patches — Crystalis Recomp
 
 > The cycle backend builds and runs the stock ROM with two display mods
-> (`crystalis.overscan-crop`, `crystalis.widescreen`). One engine patch
-> is active locally and upstreamable as-is; see
+> (`crystalis.overscan-crop`, `crystalis.widescreen`). Two engine patches
+> are active locally and upstreamable as-is; see
 > [`docs/plan.md`](../docs/plan.md) for what is verified and what is open.
 
 ## Engine patches
 
-**One active**: [`001-frame-state-capture.patch`](001-frame-state-capture.patch),
-documented in [`active-patches.md`](active-patches.md). It adds an opt-in copy of
+**Two active**: [`001-frame-state-capture.patch`](001-frame-state-capture.patch)
+and [`002-game-default-audio-synthesis.patch`](002-game-default-audio-synthesis.patch),
+documented in [`active-patches.md`](active-patches.md). 001 adds an opt-in copy of
 the nametable, palette and pattern window as the frame **drew** them, because the
 live accessors return the *next* frame's state at a host callback on a frame
 boundary — a game writes them in vblank, and no callback sits inside that gap.
-77 insertions, 0 deletions, verified inert.
+77 insertions, 0 deletions, verified inert. 002 lets a title declare its default
+audio synthesis (zero is the engine default, legacy), seeded before `config.ini`
+loads so a saved `Synthesis` key still wins — without it the window applies the
+legacy default over a game's band-limited request while headless honours it.
+12 insertions, 0 deletions. (The archived `002-window-follows-picture` below is a
+different, dormant patch with the same number in its own series.)
 
 A patch is applied here while it is on its way upstream, and the patch file's own
 header is written for the engine's maintainers, not for this project. The
@@ -76,6 +82,7 @@ feature itself, or the patch needs rebasing. Both are worth knowing.
 Draft commit subjects for upstreaming follow the house style: scope +
 artefact + effect, findings in the body. For 001: *"cyc_render: opt-in
 capture of the frame's own nametables, palette and pattern window"*.
+For 002: *"cyc host: let a title declare its default audio synthesis"*.
 
 ## Reviving an archived patch
 

@@ -17,7 +17,7 @@ You bring the ROM. Nothing from the cartridge ships here.
 | **Timing** | ~29,780 cycles/frame against an NTSC model value of 29,780.5 |
 | **Verified against** | MesenCE 2.2.1 — a 60-frame boot (CIRAM and OAM byte-exact) **and** two played sessions (2,895 and 14,434 frames; picture median 15 px over 1,085 gameplay frames). Byte state diverges progressively in both — every class understood, none visible. See [Verification](#verification) |
 | **Mods** | two, both off by default and mutually exclusive — an overscan crop (248×222) and widescreen (16:9 / 21:9 / 32:9) with the map in the side margins, decoded from ROM ahead of the camera |
-| **Engine patches** | one — `001-frame-state-capture`, an opt-in copy of the frame's own nametables/palette/CHR window (the live accessors return the *next* frame's state at a frame boundary). Strictly additive (77 insertions, inert when off) and upstreamable as-is; see [`patches/active-patches.md`](patches/active-patches.md) |
+| **Engine patches** | two — `001-frame-state-capture`, an opt-in copy of the frame's own nametables/palette/CHR window (the live accessors return the *next* frame's state at a frame boundary), and `002-game-default-audio-synthesis`, which lets this title declare band-limited audio as its default below the player's saved choice. Both strictly additive and upstreamable as-is; see [`patches/active-patches.md`](patches/active-patches.md) |
 | **Open bugs** | none known in gameplay — caveats are the verification bound above and plan items 6b/8 (an engine accessor bug that does not affect the shipped features, and the unmeasured anchor horizon) |
 
 Built with [NESRecomp](https://github.com/mstan/nesrecomp) by Matthew Stanley.
@@ -131,6 +131,7 @@ off, the build is byte-identical to the unmodded game.
 | **Widescreen** | 16:9 / 21:9 / 32:9 (394 / 518 / 790) — margins show the decoded location at the absolute camera, ahead included, plus margin sprites the game culled |
 | **Playthrough recorder** | `tools/play_record.sh` records what the guest read, plus a save state pinning the machine (RNG included) |
 | **Scroll diagnostic** | `CRYS_TRACE=1/2/3` — scroll summary / per-frame CSV / per-scanline, the measurements behind the world-extent answer |
+| **Audio** | Band-limited synthesis by default (the title declares it; a saved `[Audio] Synthesis` choice in the launcher always wins). `CRYS_AUDIO_SYNTH=legacy` keeps the box-average A/B path. Guest state identical either way, measured |
 
 ## What this recomp adds
 
@@ -285,7 +286,7 @@ are fine; bulk game bytes are not.
 |---|---|
 | [`src/game.toml`](src/game.toml) | Recompiler config: window title, seed-file wiring, three margin-sprite hook sites, and a comment recording why every other key is absent |
 | `CMakeLists.txt` | The game project. Wraps the engine's own project file and adds what that file cannot express, which is why the submodule needs no edits |
-| `external/nesrecomp/` | Pinned engine submodule — tracks pristine `origin/master`, with one strictly additive patch applied on top |
+| `external/nesrecomp/` | Pinned engine submodule — tracks pristine `origin/master`, with two strictly additive patches applied on top |
 | `external/recomp-ui/` | Pinned launcher and in-game menu |
 | `external/mesence/` | MesenCE, the reference emulator. Fetched at setup, gitignored |
 | `roms/` | Your ROM goes here (gitignored) |
@@ -316,7 +317,7 @@ Crystalis Recomp/
 │   ├── crys_ws.c · .h             # widescreen: ROM decode, gate, margin sprites
 │   └── crys_recon.c · .h          # frame-capture playfield rebuild (diagnostic)
 ├── external/
-│   ├── nesrecomp/                 # engine (pinned submodule, one patch on top)
+│   ├── nesrecomp/                 # engine (pinned submodule, two patches on top)
 │   ├── recomp-ui/                 # launcher + in-game menu (pinned submodule)
 │   └── mesence/                   # MesenCE oracle (gitignored, fetched at setup)
 ├── mods/packages/                  # crystalis.overscan-crop + crystalis.widescreen
@@ -327,7 +328,7 @@ Crystalis Recomp/
 │   └── ws_*.py                    # widescreen/present diagnostics
 ├── tas/vectors/                   # recorded input vectors
 ├── build-cycle/                   # the build (gitignored)
-├── patches/                       # engine patches — one active, one archived
+├── patches/                       # engine patches — two active, one archived
 ├── docs/                          # index, research, widescreen, plan, verification, known-issues, mesen-lua-api
 ├── setup.sh · build_and_run.sh · CMakeLists.txt
 ├── AGENTS.md                      # operating manual for coding agents
@@ -551,7 +552,7 @@ means the next person will otherwise pay it again. Full list:
 | [`docs/plan.md`](docs/plan.md) | Open items only, with what would close each |
 | [`docs/verification.md`](docs/verification.md) | Gate manual |
 | [`docs/known-issues.md`](docs/known-issues.md) | Pitfalls and verified engine facts |
-| [`patches/active-patches.md`](patches/active-patches.md) | Engine patches — one active, and the record of it |
+| [`patches/active-patches.md`](patches/active-patches.md) | Engine patches — two active, and the record of them |
 
 ## References
 

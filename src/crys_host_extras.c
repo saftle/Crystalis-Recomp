@@ -162,6 +162,13 @@
  *                    including the one that is NOT a camera: the status bar,
  *                    pinned by the MMC3 IRQ handler's mid-frame $2006/$2005.
  *
+ *   audio            band-limited synthesis is this title's sound: declared
+ *                    as the default below (a saved [Audio] Synthesis key
+ *                    wins over it) and requested at power-on, where
+ *                    CRYS_AUDIO_SYNTH=legacy|boxcar keeps the A/B path.
+ *                    Presentation of the audio stream only; the guest's
+ *                    APU state and timing are untouched.
+ *
  *   All three run with no mod enabled, so they are always available.
  */
 
@@ -1689,14 +1696,44 @@ static void crys_crop_enable(void)
 
 /* ------------------------------------------------------------------ */
 
+/* Band-limit the post-mixer waveform before the console's output stage.
+ *
+ * In the window the declared default (CRYS_EXTRAS.audio_synthesis_default,
+ * patches/002) seeds the same choice when config.ini carries no
+ * [Audio] Synthesis key, and a saved key -- the player's menu choice --
+ * wins over both. This request is what the headless host honours (it has
+ * no settings loader), and CRYS_AUDIO_SYNTH=legacy|boxcar keeps a
+ * same-binary A/B path for audio gates there. The legacy box average
+ * decimates the 1.789 MHz mixer waveform without a low-pass, so mixer
+ * edges above the output Nyquist fold back into the audible band; the
+ * band-limited step synthesizer spreads each level change over a
+ * windowed-sinc kernel instead. Pitch, channel clocks, the nonlinear
+ * mixer and the console output stage are unchanged, and no guest state
+ * moves: --hash-out is identical in both modes (measured at step 1). */
+static void crys_power_on(void *ctx)
+{
+    (void)ctx;
+    const char *synth = getenv("CRYS_AUDIO_SYNTH");
+    cyc_set_audio_synthesis(synth &&
+                            (!strcmp(synth, "legacy") ||
+                             !strcmp(synth, "boxcar"))
+                                ? CYC_AUDIO_SYNTH_LEGACY
+                                : CYC_AUDIO_SYNTH_BAND_LIMITED);
+}
+
 static const CycHostExtras CRYS_EXTRAS = {
     .present = crys_present,
+    .power_on = crys_power_on,
     .frame_begin = crys_frame_begin,
     .frame_end = crys_frame_end,
     .input = crys_input,
     .options = CRYS_OPTIONS,
     .option_count = sizeof CRYS_OPTIONS / sizeof CRYS_OPTIONS[0],
     .option = crys_option,
+    /* This title's shipped sound is the band-limited synthesis: the
+     * windowed host seeds it as the default when config.ini has no
+     * [Audio] Synthesis key (patches/002); a saved key wins. */
+    .audio_synthesis_default = CYC_AUDIO_SYNTH_BAND_LIMITED,
 };
 
 const CycHostExtras *cyc_host_extras(void) { return &CRYS_EXTRAS; }

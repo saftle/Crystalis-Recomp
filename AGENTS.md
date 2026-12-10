@@ -16,16 +16,17 @@ NVRAM at `$6000-$7FFF` (all header-derived; payload CRC32 `BBE393DB`).
 - **`src/game.toml`** + **`src/cycle_seeds.txt`**: title, seed wiring
   (10,307 roots, 21 banks → 100% native), three content-keyed hook sites.
 - **`src/crys_host_extras.c`**: crop (`present`), `--record-input` recorder,
-  `CRYS_TRACE` scroll diagnostic, widescreen activation/compositor host side.
-  Writes no guest state.
+  `CRYS_TRACE` scroll diagnostic, widescreen activation/compositor host side,
+  band-limited audio default. Writes no guest state.
 - **`src/crys_ws.c`**: widescreen — per-location ROM decode, absolute-camera
   latch snapshot, seam gate, margin sprites (captured + synthesised).
   Reads ROM/RAM only; isolated scopes restore the machine bit-for-bit.
 - **`src/crys_recon.c`**: frame-capture playfield rebuild, retained as a
   diagnostic (the SDB-style reconstruction; shipped margins decode the
   location instead — see `docs/widescreen.md`).
-- **Engine**: submodule pinned at pristine `2cd4149` carrying exactly one
-  additive patch, `001-frame-state-capture` (applied by `setup.sh`).
+- **Engine**: submodule pinned at pristine `2cd4149` carrying exactly two
+  additive patches, `001-frame-state-capture` and
+  `002-game-default-audio-synthesis` (applied by `setup.sh`).
 
 ## Run it
 
@@ -143,9 +144,9 @@ NVRAM at `$6000-$7FFF` (all header-derived; payload CRC32 `BBE393DB`).
   path too without `%`; every dump run gets its own `tmp/<what>/` folder.
 - MesenCE is the prebuilt oracle at `external/mesence/Mesen` (gitignored);
   headless runs need xvfb-run + a sandbox owning binary + `settings.json`.
-- `external/nesrecomp` tree is **expected dirty** with patch 001 only:
+- `external/nesrecomp` tree is **expected dirty** with patches 001+002 only:
   `git -C external/nesrecomp diff --stat` must match
-  `patches/active-patches.md` (77 insertions, 3 files). Anything beyond
+  `patches/active-patches.md` (89 insertions, 5 files). Anything beyond
   that is ours to explain first. Never commit in submodules, and never
   edit `external/recomp-ui` in place — build it from the pinned revision.
 - The build only *adds* to `build-cycle/mods/` (`copy_directory` merges; a

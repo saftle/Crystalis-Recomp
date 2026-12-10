@@ -20,8 +20,9 @@
 - **Mods**: two ship, both off by default, mutually exclusive — overscan
   crop (248×222) and widescreen (16:9/21:9/32:9, §23 location decode
   ahead included, margin sprites captured + synthesised).
-- **Engine**: submodule pinned pristine `2cd4149`, one active additive
-  patch (`001-frame-state-capture`, upstreamable as-is).
+- **Engine**: submodule pinned pristine `2cd4149`, two active additive
+  patches (`001-frame-state-capture`, `002-game-default-audio-synthesis`;
+  both upstreamable as-is).
 - **Capture tooling**: `tools/play_record.sh` records a played session as
   a vector **and** pins the machine with save states
   (`tools/state/`); anchored replays match their window at +9 frames
@@ -86,6 +87,10 @@
     playthrough `fb9ae178…` (392,249,352 B, 29,779.7 cy/f, repeat-identical),
     playthrough2 `771bd7f7…` (1,955,691,540 B, 29,780.0 cy/f), all 100%
     native; presented sizes 256×240 stock / 248×222 crop / 518×222 wide.
+    Step 1 done: patch 002 applied, frame-log/hash-out identical to this
+    baseline in both synthesis modes, WAVs differ by exactly the 31-sample
+    lookahead, windowed seeding verified both ways (see
+    `patches/active-patches.md`).
 
 ## Completed items
 
