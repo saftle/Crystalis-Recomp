@@ -45,22 +45,80 @@ attribution (Dear ImGui, stb_\*, tinyfiledialogs — each retaining its own lice
 travel with that checkout. Built from source into `nes_game`. There is no prebuilt
 recomp-ui binary and none is redistributed here.
 
-**CRT/composite filter** (`src/crys_crt_filter.c`, vendored) — the filter
-from NJH-1001's fork of nesrecomp (`runner/src/crt_filter.c` at `a546dfe`,
-where the RCRness CRT presentation lives), modified in one place (the
-replication scale is a parameter). That fork is PolyForm Noncommercial
-1.0.0, the same licence as this project.
+**CRT/composite filter** (`src/crys_crt_filter.c`, `src/crys_crt_filter.h`,
+`mods/packages/crystalis.crt/`)
+
+- Copyright 2026 the RCRness authors (NJH-1001), from their fork of NESRecomp
+  — <https://github.com/NJH-1001/RCRness>, file `runner/src/crt_filter.c` at
+  their pinned `nesrecomp` commit `a546dfe`
+- Licensed under the PolyForm Noncommercial License 1.0.0 — **the same terms as
+  the rest of this project**, see [LICENSE.md](LICENSE.md). No relicensing, no
+  separate terms, and no new obligation
+- **Vendored, and the file says so in its own header**: it is third-party code,
+  carried here with its provenance in the source. It was taken from a *fork* of
+  NESRecomp rather than from NESRecomp itself, because upstream NESRecomp
+  carries no CRT filter at all and the fork's copy lives in the legacy
+  function-level runner, which this project retired
+- **One modification, declared in the file's own header**: the replication
+  scale is a parameter instead of a hard-wired 3x, so the phosphor mask can
+  also be drawn at 1:1 over a picture the pixel-art scaler has already scaled.
+  Every other part — the composite bleed, the halation, the midtone lift, the
+  JVC slot mask, the beam reconstruction and the Gaussian — is upstream's,
+  unchanged
+- The filter's model is credited to MiSTer's JVC display preset, which the
+  RCRness authors describe as the reference for the mask geometry. MiSTer's
+  own cores are GPL and **none of MiSTer's code is vendored, linked or
+  redistributed here**: what is carried is a filter's implementation, not
+  MiSTer's
 
 **MMPX scaler** (`src/crys_mmpx.c`) — Morgan McGuire and Mara Gagiu's
 "MMPX Style-Preserving Pixel Art Magnification" (JCGT 10(2), 2021),
 transcribed from the authors' MIT-licensed C reference; the MIT notice
-travels in the source file.
+travels in the source file. This is a transcription, not a vendored copy, and
+**MIT is compatible with this project's PolyForm Noncommercial** provided the
+notice travels with it, which it does. No relicensing is claimed.
 
-**xBR scalers** (`src/crys_xbr.c`) — Hyllian's xBR level-2/level-3 shaders
-from `libretro/glsl-shaders`, ported to CPU C. MIT-licensed; the notice
-travels in the source file. (xBRZ implementations are GPL and are not used;
-EPX in `crys_epx.c` is implemented here from the published Scale3x rule
-table for the same reason.)
+**EPX pixel-art scaler** (`src/crys_epx.c`)
+
+- The algorithm is EPX ("Eric's Pixel Expansion", Eric Johnston, LucasArts,
+  circa 1992), in the rule-table form published as *EPX / Scale2x /
+  AdvMAME2x* and *Scale3x / AdvMAME3x* in Wikipedia's "Pixel-art scaling
+  algorithms" article. AdvMAME2x / Scale2x are Andrea Mazzoleni's, and
+  Scale3x / AdvMAME3x are the MAME team's.
+- **This implementation is ours**, written here from those published rule
+  tables. No GPL source is in the tree: every xBRZ implementation in
+  existence is GPL (SourceForge `xBRZ` and `atheros/xbrzscale` GPL-3.0,
+  libretro's and RetroArch's GPL-2, and Aseprite — EPX's reference home —
+  GPL), and this project is PolyForm Noncommercial, which cannot be combined
+  with GPL. An algorithm is not copyrightable and a published rule table is
+  a specification, so implementing the rules is independent work.
+
+**xBR scalers** (`src/crys_xbr.c`) — Copyright (C) 2011-2016 Hyllian.
+Hyllian's xBR level-2/level-3 shaders from `libretro/glsl-shaders`, ported
+to CPU C: a **transcription, not a vendored copy**. MIT-licensed; the notice
+travels in the source file, and **MIT is compatible with this project's
+PolyForm Noncommercial** provided it does, which it does. No relicensing is
+claimed. This is not xBRZ: xBRZ is the GPL descendant of xBR; the original
+xBR is MIT and is what is carried.
+
+**Public Crystalis disassemblies (reference only)** — two public projects
+were consulted while reverse-engineering the layout this port describes.
+No code or listings were lifted from either, and nothing from either is
+vendored or redistributed here; what was taken is facts (addresses,
+layout/geometry, routine locations), and every measurement was re-derived
+against this project's own ROM and build:
+
+- <https://github.com/crystalis-randomizer/crystalis-disasm> —
+  hand-annotated; authoritative here for layout/geometry. That repository
+  itself stores no ROM bytes or opcodes (its README: the disassembly is
+  cleaned to hand-written comments and formatting, rehydrated locally
+  against the reader's own dump) and carries no licence file.
+- <https://github.com/crystalisdisassembly/crystalisdisassembly> —
+  CDL-generated, with real operand bytes in the fixed bank, so it is used
+  strictly as a semantics reference and never quoted. Its README expressly
+  permits use ("please by all means use anything here, no need to credit
+  me or anything"); it is credited here anyway, as a courtesy, and because
+  provenance is recorded at add time in this project.
 
 **libretro-database**, the cheat-code collection
 <https://github.com/libretro/libretro-database>. Its
@@ -105,6 +163,17 @@ the raw `AAAA:VV` spelling over a full run — identical `--hash-out`.
 at the system SDL2 CMake config) and is not shipped here. SDL2 itself is
 zlib-licensed, Copyright Sam Lantinga and contributors.
 
+**Archived engine patches** (`patches/archived/*.patch`) are dormant — the
+one carried here targets a superseded design, is not applied by `setup.sh`,
+and is used under the same PolyForm Noncommercial terms as the rest of this
+project. See `patches/README.md`.
+
+**Band-limited audio default** (`patches/002-game-default-audio-synthesis.patch`)
+is this project's own twelve-line declaration that lets a title declare
+band-limited synthesis as its default below the player's saved choice. The
+synthesizer itself is upstream NESRecomp code, under that project's
+PolyForm terms above; no third-party audio source is vendored here.
+
 ## Game content and rights holders
 
 This repository contains no Crystalis ROM and no assets extracted from one. The
@@ -119,7 +188,7 @@ passed between entities since, including Compile Heart and SNK. The ROM this
 project targets is the one included in **SNK's 40th Anniversary Collection**,
 which is a re-release of that original and carries no modifications of its own.
 
-*Mailer Bound*, *Ninja Ryūkenden* and the related Compile titles are covered by
+*Ninja Ryūkenden* and the related Compile titles are covered by
 the same rights.
 
 **This project is not affiliated with, endorsed by, sponsored by, or approved by
@@ -138,6 +207,15 @@ build of the original 6502 code. That is inherent to static recompilation and is
 the distribution model used by other recompilation projects. No prebuilt binary is
 distributed here: the generated C, the built executable and the build directory are
 gitignored, and the game's code and assets are not included in any form.
+
+## Requests from rights holders
+
+If you hold rights in anything covered here and want it taken down, open an
+issue on the repository (or contact the maintainer directly through the
+repository's own contacts). Verified requests from a rights holder are
+honoured promptly: affected material is removed. This project exists because
+someone loved a game; nothing about it is worth a fight with the people who
+made it.
 
 ## AI disclosure
 

@@ -58,7 +58,7 @@ jobs:
         run: |
           # The ROM itself is gitignored; this catches a copy that landed
           # somewhere else, plus the other bulk-binary shapes a ROM can take.
-          if git ls-files | grep -Ei '\.(nes|fds|zip|7z|rar)$'; then
+          if git ls-files | grep -Ei '\.(nes|png|ppm|bin|fds|zip|7z|rar)$'; then
             echo "::error::game-derived blobs are tracked in this repository"
             exit 1
           fi

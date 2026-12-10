@@ -9,6 +9,11 @@ __pycache__/
 # (The pre-commit self-check in AGENTS.md still greps tracked files for .nes, as
 # a backstop for a ROM landing outside this folder.)
 /roms/
+# Blanket ignores anywhere in the tree (the sister project's lines, verbatim):
+# a ROM or archive that lands outside roms/ must stay untracked, not merely
+# un-added.
+**/*.nes
+**/*.zip
 
 # Assembly output
 *.asm

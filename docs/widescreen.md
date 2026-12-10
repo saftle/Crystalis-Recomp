@@ -1042,7 +1042,7 @@ success:
 
 ### 21.14 Reference implementations read before writing any of this
 
-- `~/Documents/Super Dodgeball Recomp/src/sdb_host_extras.c` — the host-extras
+- `src/sdb_host_extras.c` in the sister Super Dodgeball Recomp repository — the host-extras
   structure, the seam gate (read it to understand what a gate is *for*, even
   though this design does not need one), and the camera-clamp bounds. Its
   `sdb_ws_in_bounds()` guard is the shape worth copying.

@@ -34,7 +34,7 @@ version = "1.0.0"
 name = "Overscan crop"
 author = "Crystalis Recomp"
 description = "Crops the presented picture to the part of it that is not blank."
-license = "MIT"
+license = "PolyForm-Noncommercial-1.0.0"
 resolver = "declarative"
 save_compatibility = "shared"
 

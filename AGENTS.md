@@ -80,7 +80,10 @@ NVRAM at `$6000-$7FFF` (all header-derived; payload CRC32 `BBE393DB`).
 5. Never `git checkout HEAD -- <file>` or `git restore` a modified file —
    back up to `/tmp/` first. Never `git stash` or revert user work.
 6. Never embed ROM-derived bytes in tracked source (addresses/sizes/hashes
-   are facts and fine; tile/CHR/nametable dumps are not).
+   are facts and fine; tile/CHR/nametable dumps are not), and never commit
+   multi-line disassembly excerpts in any form — mnemonics, hex bytes, or
+   paraphrase listings. A routine is cited by address plus a one-line
+   behaviour summary; the measurement record argues from the summary.
 7. Never modify generated C in `build-cycle/` — fix the recompiler or
    `game.toml`. Never add a hook key as `bytes` — `length` + `crc32` only.
 8. Never run blargg or the TAS harness without being asked (minutes;

@@ -56,7 +56,7 @@ version = "1.0.0"
 name = "Widescreen"
 author = "Crystalis Recomp"
 description = "Presents 16:9, 21:9 or 32:9 instead of the stock 256x240, with the side margins showing MORE OF THE MAP than the NES can display. The guest is untouched and the centre of a wide frame is pixel-for-pixel the unmodded game. A location is a grid of screens wider and taller than one screen can show; the host decodes it from ROM at the camera's absolute position, so the margins show the map ahead of the camera too, and the vertical pan moves the whole canvas. Outside the location the margin is backdrop, because inventing map there would be worse than black."
-license = "MIT"
+license = "PolyForm-Noncommercial-1.0.0"
 resolver = "declarative"
 save_compatibility = "shared"
 

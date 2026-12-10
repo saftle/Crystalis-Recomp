@@ -741,7 +741,9 @@ means the next person will otherwise pay it again. Full list:
   hand-annotated; layout/geometry authority.
 - **[crystalisdisassembly/crystalisdisassembly](https://github.com/crystalisdisassembly/crystalisdisassembly)** —
   CDL-generated, real operand bytes in the fixed bank; instruction-semantics authority.
-  Linked, never vendored; no bytes from either are reproduced here. The widescreen
+  Linked, never vendored; no code or listings were lifted from either — both were
+  consulted as reference only (see [`NOTICE.md`](NOTICE.md)), and no bytes from
+  either are reproduced here. The widescreen
   location format, true camera, and decode design ([`docs/widescreen.md` §23](docs/widescreen.md))
   were read from these two, as was the margin-sprite emission map (`DrawMetasprite`
   at `$8268`, bank `$0E`) — facts and addresses only, every measurement re-derived

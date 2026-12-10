@@ -1,3 +1,17 @@
+# Crystalis (USA, Europe) — cheats.
+#
+# FORMAT: RetroArch's .cht. `cheats = N`, then cheatN_desc / cheatN_code /
+# cheatN_enable. Spellings: AAAA:VV freeze; AAAA?CC:VV conditional write;
+# AAAA:VV above $8000 substitutes a ROM read; 8 hex digits is Pro Action
+# Replay / GameShark (leading byte discarded); 6 or 8 chars is Game Genie.
+# See cheats/README.md for the long version.
+#
+# PROVENANCE: the 132 entries below came from libretro-database's
+# Crystalis (USA).cht (fetched 2026-12-10 at commit c6bfd13), renamed for
+# this ROM and shipped disabled (every entry: enable = false). That
+# project's licence is CC BY-SA 4.0; see NOTICE.md for this project's
+# licence posture on the codes. Any codes written for this project will be
+# added below the database entries and marked as such.
 cheats = 132
 
 cheat0_desc = "Infinite Life"

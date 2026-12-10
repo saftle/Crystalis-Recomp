@@ -1833,7 +1833,10 @@ such member.
 Payload CRC32 `BBE393DB` (ours) vs `1335CB05` (the TAS ROM). The
 `crystalisdisassembly` repository publishes a partial disassembly (PRG banks
 `$0`–`$4`, `$F`, CHR bank 0) whose header is iNES **1.0**, so it is very likely
-from the retail dump — though it never says. Its `.byte` blocks carry explicit
+from the retail dump — though it never says. The hand-annotated
+`crystalis-randomizer/crystalis-disasm` was likewise consulted for
+layout/geometry (§23 in `widescreen.md`); neither repository is vendored or
+quoted beyond addresses and facts — see `NOTICE.md`. Its `.byte` blocks carry explicit
 `Offset` markers and a `CDL Confirmed` / `CDL Unknown` distinction, so it can be
 compared byte-for-byte without assembling it. Against our ROM:
 

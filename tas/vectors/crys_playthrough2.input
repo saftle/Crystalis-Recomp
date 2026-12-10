@@ -755,7 +755,7 @@
 #
 # --- replay (what this capture was) ---
 #
-#   cd "/home/alex/Documents/Crystalis Recomp" && CRYS_TRACE=1 ./build-cycle/nes_game "roms/Crystalis (USA, Europe).nes" \
+#   CRYS_TRACE=1 ./build-cycle/nes_game "roms/Crystalis (USA, Europe).nes" \
 #       --frames 14434 --input tas/vectors/crys_playthrough2.input --ram-init zeros \
 #       --present-out tmp/replay2/r_ --present-every 1
 #

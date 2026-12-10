@@ -20,8 +20,7 @@ played run's machine from that frame on.
 
 **This matters more than usual in this repo.** AGENTS.md: *"Do not assume a
 headless replay of a windowed capture reproduces it. Re-derive rather than citing
-the sibling project's finding as fact about this ROM."* The sibling project at
-`~/Documents/Super Dodgeball Recomp/` has numbers on every question people are
+the sibling project's finding as fact about this ROM."* The sibling project (Super Dodgeball Recomp) has numbers on every question people are
 tempting to cite, on the same engine revision. Those were not inherited — what
 follows was measured on **this** ROM, on 2026-10-17, and where it is thin it says
 so.
