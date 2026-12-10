@@ -454,21 +454,21 @@ that survive from §20:
   during F builds F+1's OAM, and objects emit on their own cadence —
   per-frame lists flicker, keyed records with age pruning do not; a
   previous-only paint made a newly emitting object appear one frame
-  late, measured live12). Sprite pixels paint by **ownership**:
+  late, measured on a live capture). Sprite pixels paint by **ownership**:
   anywhere the machine painted no sprite pixel (margins, stripe,
   and machine-culled zones in cols 8–255 alike), never over a
   machine sprite pixel, at every aspect — visibility follows
   canvas width, never a per-aspect clip rule (clipping the stripe
   made a dead zone a straddling character vanished into, measured
-  live15; the host's native copy preserves painted pixels via
+  live capture; the host's native copy preserves painted pixels via
   `s_spr_painted` unless keep_native wins, or culled parts in clean
   centre columns flash with the dirty-column cadence, measured
-  live32). Objects
+  live capture). Objects
   the game has **never emitted** this location are synthesised
   from their records — metasprite quads decoded from ROM
   replicating `DrawMetasprite`'s selection, placed from the live
   record world position every learn; captured parts always win
-  per object (measured live16: the woman in red, emitted only
+  per object (measured on a live capture: the woman in red, emitted only
   ~157 frames after entry, now shows from entry). Hooks
   return 0 always: frame log byte-identical with
   them firing (measured). Object-class emitters outside

@@ -91,7 +91,7 @@ static int s_ui_cells;
  * screen-width behind/ahead (the previous occupant of the slot).
  * Used to clear persisted UI marks: a marked cell whose tile now
  * matches a stale position is lag, not UI (flag-changed stale
- * tiles, measured live29: black bar at the exiting column). */
+ * tiles, measured on a live capture: black bar at the exiting column). */
 static int crys_ws_stale_cell(int wx, int wy, uint8_t want)
 {
     static const int offs[8][2] = {
@@ -112,7 +112,7 @@ static int crys_ws_stale_cell(int wx, int wy, uint8_t want)
  * keep_native returns the machine's pixels there. Indexed by
  * world tile (wy>>3, wx>>3). Two generations: a mark persists
  * while the cell keeps mismatching (dialog stays marked for its
- * whole duration -- measured live28: dashes from repaint after
+ * whole duration -- measured on a live capture: dashes from repaint after
  * the opening frame once cells stopped changing), cleared on
  * match. Marks never leak into margins: only cells compared
  * this learn can be marked. */
@@ -122,7 +122,7 @@ static int s_ui_cur;
 /* Bank-switched content (dialog/status bands): the game switches
  * CHR banks mid-frame, so NT tile indices match the decode but the
  * rendered pixels come from another bank. The tile-index gate is
- * blind to it (measured live23: dialog box at bad=14/768 while its
+ * blind to it (measured on a live capture: dialog box at bad=14/768 while its
  * edges were eaten by band repaint). Exemption: tile matches the
  * decode but the decode pixel differs from the frame's own
  * background capture -- never repaint those pixels. */
@@ -147,12 +147,12 @@ static int crys_ws_bank_ui(long wx, long wy, int off, int y,
      * stock and decode==native there in steady state, so the
      * exemption must not preserve the contamination there: a screen-
      * boundary crossing renders it from status-band banks for ~3
-     * frames (measured live32: white/blue bar at canvas y0-3 after
+     * frames (measured on a live capture: white/blue bar at canvas y0-3 after
      * shown_y crossed 1440, gate bad=4 because the NT tiles match).
      * Dialog never reaches the top row (box top is below y8; menus
      * decline the gate). NB the first art column is NOT exempted
      * this way: the dialog box's left border sits at off 12..15, and
-     * exempting rel1 painted decode over it (measured live23 replay,
+     * exempting rel1 painted decode over it (measured live-capture replay,
      * dialog centre diff 109 -> 662px). */
     if ((wy >> 3) == (s_shown_y >> 3)) return 0;
     uint32_t bg = s_bgcap[y * 256 + off];
@@ -199,7 +199,7 @@ static int crys_ws_bank_ui(long wx, long wy, int off, int y,
      * the background row is one flat colour where the decode row
      * is not (dialog blue over grass -- attribute lag keeps the
      * backdrop colour in the row, so its background is never a
-     * single colour; measured live34: yellow/red dashes painted
+     * single colour; measured on a live capture: yellow/red dashes painted
      * over the dialog's left edge on frames before the age test
      * engaged). */
     return mism >= 2 || (mism >= 1 && cdiff >= 6) ||
@@ -276,7 +276,7 @@ static int s_synth_n;
  * sits in a centre tile column the gate did not flag, and the copy
  * overwrote it on every such frame -- parts flashed in and out with
  * the dirty-column cadence instead of showing continuously
- * (measured live32: eyeball parts at off 56..91 visible only on
+ * (measured on a live capture: eyeball parts at off 56..91 visible only on
  * frames 2901/2905/2909). Cleared at every composite entry. */
 static uint8_t s_spr_painted[240 * 256];
 
@@ -522,7 +522,7 @@ static void crys_ws_compare_decoded(void)
                  * nowhere nearby. Never streamer lag -- mark the
                  * world tile so no paint layer (bands included)
                  * touches it, and count toward declining the frame
-                 * (measured live21/live23: dialog boxes eaten by
+                 * (measured live captures: dialog boxes eaten by
                  * dirty-col and edge-band repaint). Attr-only
                  * mismatches (tile == decode) are staging lag and
                  * fall through to the streamer branch below. */
@@ -566,7 +566,7 @@ static void crys_ws_compare_decoded(void)
  *
  * The game only emits an object its display list contains, and an
  * object far from the camera may go unemitted for minutes (measured
- * live16: the woman in red at world x~240, camera at shown_x 257 --
+ * live capture: the woman in red at world x~240, camera at shown_x 257 --
  * zero emissions, zero OAM entries, until the pan brought her into
  * activation range at stamp 159). Emission capture can never show
  * her before that, yet she is inside the wide canvas from entry.
@@ -629,7 +629,7 @@ static void crys_ws_synth_emit(int obj, int second, int recx, int recy,
          * emissions: deltaY = 16 in exactly the borrow cases, 0
          * otherwise; X has no such quirk. Without the correction a
          * synthesised object sits 16px low and jumps at the
-         * captured handoff (measured live18, obj16). */
+         * captured handoff (measured on a live capture, obj16). */
         p->wx = (int16_t)(recx + (flip ? -dxs - 9 : dxs));
         /* The caller's screen-Y derivation, replicating it exactly:
          * $13 = recYlo - $04lo (256-based byte subtraction) minus
@@ -715,7 +715,7 @@ static void crys_ws_synth_parts(void)
          * a real enemy's record can be populated with $340 still 0
          * before activation, and gating on it alone popped such an
          * enemy into the margin only at activation (measured
-         * live35: slime absent from the east margin until f3871,
+         * live capture: slime absent from the east margin until f3871,
          * mid-margin, gate otherwise healthy). Garbage slots fail
          * the bounds check above instead. Captured paint unaffected. */
         if (!pk((uint16_t)(0x340 + o)) && pk((uint16_t)(0x4E0 + o)) == 0xFF &&
@@ -749,7 +749,7 @@ void crys_ws_learn(void)
     int shown_x = pk_s16(0x07D8);
     int shown_yhi = pk(0x07DB), shown_ylo = pk(0x07DA);
     /* LATCH RACE REPAIR. The invariant (measured 299/299 frames on the
-     * live7 vector, headless) is latch(F) == working(F-1): the NMI
+     * recorded vector, headless) is latch(F) == working(F-1): the NMI
      * latches $02-$05 into $07D8-$07DB for the frame being drawn. In a
      * live windowed session the frame-end snapshot occasionally runs
      * AFTER the next frame's NMI has already rewritten the latch (or
@@ -757,7 +757,7 @@ void crys_ws_learn(void)
      * (normal); latch==current working -> prev (late snapshot: the
      * latch already holds the NEXT picture's scroll); latch within
      * 4px of prev -> latch (prev stored was the torn one -- the old
-     * unconditional override misfired exactly there, measured live21:
+     * unconditional override misfired exactly there, measured on a live capture:
      * every margin off by 1px for one frame at 3057); else prev. */
     {
         static int have_prev, prev_wx, prev_wy;
@@ -782,8 +782,8 @@ void crys_ws_learn(void)
             /* PIXEL-AGREEMENT TIE-BREAK. The value rules above cannot
              * distinguish a torn latch within 4px of prev from a
              * torn stored-prev (both occur live: margins off 1px one
-             * frame -- live21 -- vs every sprite doubled one frame --
-             * live33 f2900/f3058, where the torn pick also shears the
+             * frame -- live capture -- vs every sprite doubled one frame --
+             * f2900/f3058, where the torn pick also shears the
              * stripe boundary). Score the candidates (rule pick,
              * prev working, raw latch) by decode-vs-background pixel
              * agreement over the playfield window and take the best
@@ -892,7 +892,7 @@ void crys_ws_learn(void)
          * parts the new emission did not include (alternate animation
          * sub-draws, early-exit tails) -- are stale, not cadence gaps.
          * Dropping them stops a previous animation's part painting
-         * alongside the new one (measured live33: the player's sub0
+         * alongside the new one (measured on a live capture: the player's sub0
          * sword/arm part persisted through animation B, frames
          * 2622-2627, until age-out). Concurrent sub-draws captured
          * in the same frame all carry age 1 and survive together;
@@ -950,7 +950,7 @@ void crys_ws_learn(void)
     /* Pattern planes are NOT refreshed from the frame capture: at
      * some scroll phases the line-0 capture holds wrong banks (the
      * mid-frame split), and copying it in ate a door tile for ~11
-     * frames in a live session (measured: live5 f2617-2627, margin
+     * frames in a live session (measured: f2617-2627, margin
      * correct west of the seam, tile white east of it). The
      * build-time capture with the location's own banks applied
      * (crys_ws_build) is the pattern source, full stop. */
@@ -1096,7 +1096,7 @@ int crys_ws_gate(void)
      * single-frame transient spikes from flickering the margin off. */
     /* Settled gate on UI-classified cells only: streamer-late cells
      * (stale tile or attr-only lag) are expected during pans and
-     * spike past 15% on diagonal movement (measured live27:
+     * spike past 15% on diagonal movement (measured on a live capture:
      * 118/768 = 15.4% for two frames, margins flashing off) --
      * they are already classified and excluded here. A wrong
      * decode mismatches as UI everywhere (its tiles match the
@@ -1403,7 +1403,7 @@ int crys_ws_compositor(uint32_t *out, int width, int height, int native_x0,
              * (the analogue of the side bands): while scrolling up
              * the streamer writes it late, and at a 240px screen
              * crossing the machine renders it from status banks for
-             * a few frames (measured live32). Repaint it like the
+             * a few frames (measured on a live capture). Repaint it like the
              * bands; steady state decode==native there. */
             if (!decode_col && y < crys_ws_map_rows - 1 &&
                 (crys_ws_col_dirty(rel) ||
@@ -1441,7 +1441,7 @@ int crys_ws_compositor(uint32_t *out, int width, int height, int native_x0,
              * pixels there). Margin/stripe (off < 8) always paint:
              * dialog never extends there (stock clips it), and a
              * stale UI mark on an exiting tile would black-bar the
-             * margin (measured live29: tile16 black bar). */
+             * margin (measured on a live capture: tile16 black bar). */
             if (off >= 8 && s_ui_world[s_ui_cur][wy >> 3][wx >> 3]) {
                 if (getenv("CRYS_WS_SYN_TRACE") && off < 0 && y == 100)
                     fprintf(stderr, "UISKIP y=%d off=%d wx=%ld wy=%d tile=(%d,%d)\n",
@@ -1468,7 +1468,7 @@ int crys_ws_compositor(uint32_t *out, int width, int height, int native_x0,
          * so a straddling character's two halves share a pose), PLUS any
          * part captured this frame that has no (object, part-offset)
          * record in that snapshot. A newly spawning/emitting object
-         * (measured live12: the girl at F401, first captured that frame,
+         * (measured on a live capture: the girl at F401, first captured that frame,
          * absent from the F401 picture and popping in at F402 under a
          * previous-only paint) must show the frame it is emitted: for a
          * part the machine never drew there is no pose to stay
@@ -1485,9 +1485,9 @@ int crys_ws_compositor(uint32_t *out, int width, int height, int native_x0,
              * offsets/keys shift between walking frames) belongs to
              * the NEXT picture's emission -- painting it now puts it
              * one player-delta ahead of the machine's copy (measured
-             * live36: hair part ghost (+2,-3) for exactly the switch
+             * live capture: hair part ghost (+2,-3) for exactly the switch
              * frame). Only an object with no previous-snapshot parts
-             * at all is genuinely newly appearing (live12 girl). */
+             * at all is genuinely newly appearing (live capture girl). */
             int exists = 0;
             for (int k = 0; k < s_snap_n[1]; k++)
                 if (s_snap[1][k].key_obj == q->key_obj) { exists = 1; break; }
@@ -1533,7 +1533,7 @@ int crys_ws_compositor(uint32_t *out, int width, int height, int native_x0,
             /* Dedupe by part identity INCLUDING sub-draw: the second
              * metasprite ($580) reuses the same part offsets at a
              * different anchor -- deduping across subs drops the
-             * first metasprite's parts (measured live31: slime's
+             * first metasprite's parts (measured on a live capture: slime's
              * right part eaten frame by frame as sub1 captures
              * landed). Same-sub records for one part across frames
              * are overwritten in place at capture, so same-sub
@@ -1559,7 +1559,7 @@ int crys_ws_compositor(uint32_t *out, int width, int height, int native_x0,
              * machine's copy -- invisible while mask-covered in
              * native cols, but a 1px step at the seam when a synth/
              * captured margin copy hands off to the machine copy
-             * (measured live36 replay: girl skin ytop 86 in margin,
+             * (measured live-capture replay: girl skin ytop 86 in margin,
              * 87 in native, stepping exactly at off8). +1 aligns. */
             int cy = p->wy - s_shown_y + 1;
             int line = cy < 0 ? 0 : (cy > 239 ? 239 : cy);
@@ -1589,7 +1589,7 @@ int crys_ws_compositor(uint32_t *out, int width, int height, int native_x0,
                  * location's own banks, as the background decode):
                  * the frame capture's line-0 window holds wrong banks
                  * at some scroll phases and would resolve sprite
-                 * tiles from them (measured live16 F3: only the top
+                 * tiles from them (measured on a live capture F3: only the top
                  * rows of a synthesised sprite landed). */
                 uint8_t lo = s_chr_cache_ok ? s_chr_cache[base + trow]
                                             : cyc_render_frame_chr((uint16_t)(base + trow));
@@ -1606,7 +1606,7 @@ int crys_ws_compositor(uint32_t *out, int width, int height, int native_x0,
                      * stripe (cols 0..7, PPUMASK-clipped in stock)
                      * always paint. A blanket cols-8..255 clip leaves
                      * dead zones where the game culls a part the
-                     * machine cannot draw (measured live21: a girl
+                     * machine cannot draw (measured on a live capture: a girl
                      * eaten at the east seam for 9 frames crossing
                      * sx16 256..259, where the game hides the part
                      * and the clip skipped it). Where the machine DID
@@ -1615,7 +1615,7 @@ int crys_ws_compositor(uint32_t *out, int width, int height, int native_x0,
                         continue;
                     /* Defensive fringe suppression (native cols): a
                      * painted copy offset by <=2px from the machine's
-                     * (stale-anchor paints measured live33/35/36/37:
+                     * (stale-anchor paints measured on a live capture/35/36/37:
                      * hair-part fringe for one frame, latch and paint
                      * list both exonerated by trace) shows only where
                      * it extends past the machine sprite. Suppress
@@ -1641,7 +1641,7 @@ int crys_ws_compositor(uint32_t *out, int width, int height, int native_x0,
                      * already excludes inactive slots): restricting
                      * synthesis to the margins instead cut a legit
                      * synth object in half at off256 as it crossed
-                     * into the native picture (measured live34: the
+                     * into the native picture (measured on a live capture: the
                      * girl entering from the east margin, occluded
                      * from the waist westward at the boundary). */
                     if ((py == 224 || py == 225) && (off < 8 || off >= 256))

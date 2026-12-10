@@ -4871,7 +4871,7 @@ stay confined to the edge bands on dirty frames only.
 **NINTH FIX: repaint is per tile column, gate-detected; three protections.**
 The fixed two-column bands cannot cover diagonal movement: the streamer
 flushes one queue entry per NMI, so the NT lags several columns deep
-(measured headless on the recorded live4 vector + slot state: a whole
+(measured headless on the recorded vector + slot state: a whole
 house absent from the NT for ~4 frames while its columns were still
 queued; the independent ROM-decode predictor showed it present). The
 gate now marks every tile column whose NT tile or attribute disagrees
@@ -4907,12 +4907,12 @@ copying it in ate the door tile for f2617–2627 in a live windowed
 session while the margin west of the seam stayed correct — the
 build cache was fine there. (Frame bytes for door tile `$15` happen
 to equal the cache on the phases probed first; the
-live5 capture proved that does not hold across the whole crossing.)
+live capture proved that does not hold across the whole crossing.)
 With the refresh removed: stationary centre diffs remain 0/300
 frames, the crossing door is formed at every frame headless and in
 windowed replay, and the frame log stays byte-identical.
 
-> **CORRECTION (same day, live6 capture): the door eating was the
+> **CORRECTION (same day, live capture): the door eating was the
 > overscan crop's hole, not the refresh.** The presented picture was
 > deleting canvas cols 73–80 (native cols 0–7) — eight columns of
 > *decoded world* (the stripe paint) — because the canvas was
@@ -4921,7 +4921,7 @@ windowed replay, and the frame log stays byte-identical.
 > the seam: a door crossing it lost its middle progressively (formed
 > west of the hole, eaten inside it, formed east of it), and the
 > window/wall art east of the hole butted directly against the art
-> west of it, reading as an offset. Measured on the live6 vector +
+> west of it, reading as an offset. Measured on the recorded vector +
 > slot: door formed at f2609 (hole east of it), smallest at f2613
 > (hole through it), full at f2642 (hole west of it). Fix: with a
 > wide aspect chosen, the presented picture keeps cols 0–7
@@ -4935,7 +4935,7 @@ windowed replay, and the frame log stays byte-identical.
 > the redraw flag), steady centre still 0/300 frames, frame log
 > byte-identical.
 >
-> **The following seam (live7 f2590) was SDL scaling, not the latch.**
+> **The following seam (f2590) was SDL scaling, not the latch.**
 > One door line distorted for one frame as the camera carried it
 > across a fixed screen column (x≈197 of a 393px window showing a
 > 394px picture). The session's own wslog shows shownX perfectly
@@ -4986,8 +4986,8 @@ compositor paints a snapshot of keyed persistent records taken at the
 previous learn plus any part first captured this learn (emission
 during frame F builds the OAM drawn in F+1, and objects emit on their
 own cadence, so per-frame lists flicker them in and out of the margins
-— measured live12 (earlier capture): an NPC present one frame, gone
-the next; corrected in the live12 re-run below — a previous-only paint
+— measured on a live capture (earlier capture): an NPC present one frame, gone
+the next; corrected in the live-capture re-run below — a previous-only paint
 made a newly emitting NPC (the green girl, first captured at F401 as
 the camera panned left into her) appear one frame late, and sprite
 pixels landed in the machine-visible native columns; records keyed by (object,
@@ -4996,7 +4996,7 @@ pinned by an entry hook at `$8268` — persist across emission gaps
 (age-pruned after 8 frames), and records sharing (object, part offset)
 from different sub-draws are deduped at paint by capture stamp (the sub
 counter flips when the second-metasprite path runs on some frames only;
-painting both doubled actors at two anchors' distance — measured live13:
+painting both doubled actors at two anchors' distance — measured on a live capture:
 slight double, then black gaps, then gone). Anchor math is exact per
 branch (normal: `$12 + dx`; mirrored: `$12 - 1 - dx - 8` — measured
 against live OAM over 5,126 matched parts, zero error on both branches,
@@ -5010,7 +5010,7 @@ every frame of the crossing, anchor error zero on all matched parts
 centre unchanged. Object-specific emitters outside `DrawMetasprite`
 (projectiles, HUD pieces in other banks) are not captured.
 
-> **CORRECTION (live12 re-run, same capture series): paint timing and
+> **CORRECTION (live-capture re-run, same capture series): paint timing and
 > the viewport clip.** Two defects in the paragraph above, both
 > reproduced headless from the capture's own load-state + vector
 > (wslog identical frame-for-frame) and fixed: (1) **spawn latency** —
@@ -5028,18 +5028,18 @@ centre unchanged. Object-specific emitters outside `DrawMetasprite`
 > canvas width alone (16:9/21:9/32:9 verified). **First cut of this
 > fix clipped cols 0–255 and was wrong**: cols 0–7 became a dead
 > zone (machine clips them, margin skipped them) that a straddling
-> character vanished into for the crossing — measured on the live15
+> character vanished into for the crossing — measured on the live capture
 > re-run: appearing, half black (dark decode tiles showing where
 > her stripe half belonged), less visible, then whole at cols ≥8.
 > Stripe completion (the sibling model's band rule) closes it:
 > continuous from margin through stripe to the machine's own cols.
-> Measured after the fix over the full live12 and live15 replays:
+> Measured after the fix over the full live capture and live-capture replays:
 > sprite-off A/B differs by **0 pixels in cols 8–255** on every
 > frame (thousands of sprite pixels in margin+stripe); frame log
 > mod-on vs mod-off byte-identical; windowed replay shows her
 > continuous from the emission frame.
 >
-> **CORRECTION 2 (live16, same series): never-emitted objects are
+> **CORRECTION 2 (live capture, same series): never-emitted objects are
 > synthesised from their records.** The woman in red at world
 > x~240 is inside the wide canvas from entry (shown_x 257) but the
 > game does not emit her — zero captures, zero OAM entries — until
@@ -5056,13 +5056,13 @@ centre unchanged. Object-specific emitters outside `DrawMetasprite`
 > quad-for-quad against her first emission (table 1, version 0,
 > all six parts), continuous in the margin from entry through
 > the captured handoff, 0 sprite pixels in cols 8–255 on both
-> live12 and live16 vectors, frame log byte-identical (the decode
+> live capture and recorded vectors, frame log byte-identical (the decode
 > runs in an isolated scope).
 >
-> **CORRECTION 3 (live18): the caller's Y borrow.** Placement from
+> **CORRECTION 3 (live capture): the caller's Y borrow.** Placement from
 > the world record alone put synthesised objects 16px low whenever
 > `recYlo < shownylo`, jumping at the captured handoff (measured
-> live18: the red woman's feet at y124 → y108 between the synth and
+> live capture: the red woman's feet at y124 → y108 between the synth and
 > captured frames). Measured over 1,390 emissions: the caller's
 > screen-Y derivation drops an extra 16 exactly in the low-byte
 > borrow cases (711/711), never otherwise, and X has no such
@@ -5073,7 +5073,7 @@ centre unchanged. Object-specific emitters outside `DrawMetasprite`
 > the next emission's caller will subtract), not the latch: with
 > the latch the toggle lands frames early/late while the camera
 > moves in Y, and synthesised objects jump 16px at each crossing
-> (measured live19: wolf up at 3311, down at 3405). With the
+> (measured on a live capture: wolf up at 3311, down at 3405). With the
 > working bytes the synth toggle coincides with the game's own.
 > The dialog discriminator itself went through two forms: changed
 > cells only (/dialog eaten from its second frame on, when its
@@ -5083,11 +5083,11 @@ centre unchanged. Object-specific emitters outside `DrawMetasprite`
 > tile equals the decode tile one screen-width behind/ahead (the
 > previous occupant of the slot); dialog tiles match nowhere and
 > decline the frame outright. Dialog boxes verified intact on
-> the live23 vector replay (full width, all lines, from the
+> the recorded vector replay (full width, all lines, from the
 > opening frame through 60+ frames); every-10th-frame seam scan
 > of that replay clean (median seam-discontinuity ratio 1.21).
 >
-> **CORRECTION 5 (live23 dialog, measured against mod-off): the
+> **CORRECTION 5 (live capture dialog, measured against mod-off): the
 > dialog is bank-switched content.** The box sits in the same NT
 > tiles (gate bad stays ~14/768 — tile indices match the decode);
 > the game switches CHR banks for its band, so band repaint with
@@ -5100,11 +5100,11 @@ centre unchanged. Object-specific emitters outside `DrawMetasprite`
 > was insufficient because the dialog never changes NT tiles at
 > all after opening.
 >
-> **CORRECTION 6 (live26 seam regression): pattern-value test.**
+> **CORRECTION 6 (live capture seam regression): pattern-value test.**
 > The pixel-diff exemption also exempted attribute-lag pixels
 > (tile matches, palette quadrant stale): v equal, colour differs
 > — exactly the cells edge-band repaint exists to fix, and the
-> miscoloured seam returned at the west edge (live26 frame 3178).
+> miscoloured seam returned at the west edge (frame 3178).
 > Refined: exempt only when the pattern *values* differ across
 > the tile row (bank-switched pattern), or when the divergence
 > persists past attribute lag's flush window (per-slot age > 12;
@@ -5112,7 +5112,7 @@ centre unchanged. Object-specific emitters outside `DrawMetasprite`
 > after ~12 frames). Dialog centre diff vs stock after refinement:
 > 109px, all in the top leftover band (y0–9, pre-existing);
 > attr-lag repaint verified active in band columns. Paint dedupe
-> also keyed by sub-draw (live31: a slime's right part eaten frame
+> also keyed by sub-draw (live capture: a slime's right part eaten frame
 > by frame -- second-metasprite parts share part offsets at a
 > different anchor, and newest-stamp dedupe across subs dropped
 > the first metasprite's part). UI marks
@@ -5121,41 +5121,41 @@ centre unchanged. Object-specific emitters outside `DrawMetasprite`
 > on match or when the cell becomes stale-classified), and the
 > paint skip applies only in native cols >= 8 -- an earlier
 > staging/flag write on an exiting tile otherwise black-barred
-> the west margin (live29 frame 2816, tile (32,16)). Final form:
+> the west margin (frame 2816, tile (32,16)). Final form:
 > per-tile-row verdict (pattern values mismatch across the row,
 > or >=1 value mismatch with >=6 colour diffs for solid fills)
 > plus per-slot persistence age > 12 for coincident-pattern rows;
 > a page-flip test was tried and removed (it fired on natural
 > wrap-seam lines, not dialog). Dialog centre diff vs stock on
-> the live23 vector: 109px (top leftover band only) by +29
+> the recorded vector: 109px (top leftover band only) by +29
 > frames, ~220px in the first 1–2 opening frames.
 >
-> **CORRECTION 7 (live27 margin flicker): gate on UI cells only.**
+> **CORRECTION 7 (live capture margin flicker): gate on UI cells only.**
 > The 15% total-mismatch threshold flashed the margins off
 > during diagonal pans (streamer lag spikes to 15.4% measured).
 > The settled gate now counts only UI-classified cells (changed
 > or non-stale mismatches): streamer-late cells are already
 > classified and excluded, dialog/UI still declines at >32, and
 > a wrong decode still mismatches as UI everywhere. Replay of
-> the live27 vector: zero black-margin frames in 1,402.
+> the recorded vector: zero black-margin frames in 1,402.
 >
-> **CORRECTION 8 (live32: top entering row + sprite-paint survival).**
+> **CORRECTION 8 (live capture: top entering row + sprite-paint survival).**
 > Three transient artefacts, each reproduced headless mod-on vs
 > mod-off on the capture's own vector. (a) **Top bar**: after a
 > 240px screen-boundary crossing the top tile row renders from
 > status-band CHR banks for ~3 frames (white/blue bar at canvas
-> y0-3, live32 3077-3079; in stock replay too, 806 white px at the
+> y0-3, live capture 3077-3079; in stock replay too, 806 white px at the
 > worst frame) while the gate sees bad=4/768 because the NT tiles
 > match -- the bank-switch exemption preserved the contamination.
 > The top gate row now repaints like the side bands (redraw_edges)
 > with the bank exemption bypassed there; steady state is unchanged
 > (decode==native). The first art column is NOT exempted
 > (dialog box left border sits at off 12-15; exempting rel1 repainted
-> decode over it, dialog diff 109 -> 662px on the live23 replay --
+> decode over it, dialog diff 109 -> 662px on the live-capture replay --
 > tried and reverted). (b) **Sprite paint in clean centre columns
 > was erased by the host's native copy** (the copy overwrote every
 > non-dirty tile column unconditionally), so a culled part in
-> rel3-29 flashed with the dirty-column cadence (live32: eyeball
+> rel3-29 flashed with the dirty-column cadence (live capture: eyeball
 > parts visible only on frames 2901/2905/2909). The compositor now
 > records painted pixels (s_spr_painted) and the host copy preserves
 > them unless keep_native wins (machine sprite / UI / bank content)
@@ -5163,7 +5163,7 @@ centre unchanged. Object-specific emitters outside `DrawMetasprite`
 > replay frames, was 0). Dialog intact (159px centre diff, 108 of
 > it the known top-band residual); frame logs byte-identical.
 >
-> **CORRECTION 9 (live33: supersession, synth centre, latch scoring).**
+> **CORRECTION 9 (live capture: supersession, synth centre, latch scoring).**
 > (a) **Stale animation parts**: records persisted across re-emissions,
 > so a previous animation's not-re-emitted part painted alongside the
 > new one (player sub0 sword/arm through animation B, frames
@@ -5171,7 +5171,7 @@ centre unchanged. Object-specific emitters outside `DrawMetasprite`
 > anything this frame (age==1) drops its older records -- concurrent
 > sub-draws captured the same frame survive together, cadence gaps
 > (nothing captured) keep everything. Arm-region centre diff on the
-> live33 replay: baseline noise only (was the floating hand). (b)
+> live-capture replay: baseline noise only (was the floating hand). (b)
 > **Synthesised parts paint only outside native cols 8-255** (margins
 > + stripe): inside the viewport the machine is authoritative, and
 > never-emitted records there include inactive spawn slots -- six
@@ -5182,17 +5182,17 @@ centre unchanged. Object-specific emitters outside `DrawMetasprite`
 > match now 0; margin synthesis (red woman, wolves) unchanged. (c)
 > **Latch pick scored by pixel agreement**: the value rules cannot
 > separate a torn latch within 4px of prev from a torn stored-prev
-> (live21's 1px margin vs live33 f2900/f3058 every sprite doubled
+> (live capture's 1px margin vs f2900/f3058 every sprite doubled
 > for one frame plus the stripe shear -- both live-only, absent
 > headless). Candidates (rule pick, prev working, raw latch) are
 > scored decode-vs-background over the playfield window; a clear
 > winner (>total/7) overrides the rule pick, ties keep it. Dialog
 > centre diff back to the 109px baseline; frame logs identical.
 >
-> **CORRECTION 10 (live34: synth candidacy by $340; dialog solid-fill).**
+> **CORRECTION 10 (live capture: synth candidacy by $340; dialog solid-fill).**
 > (a) The blanket synth-centre restriction of CORRECTION 9 cut a
 > legit never-emitted NPC in half at off256 as she crossed into the
-> native picture (live34: skin-cluster bbox pinned at the boundary,
+> native picture (live capture: skin-cluster bbox pinned at the boundary,
 > occluded westward -- not the status bar). Record dumps over two
 > full replays give a clean active/inactive discriminator: synth
 > candidacy now requires $340+obj != 0. Inactive slots (the static
@@ -5202,8 +5202,8 @@ centre unchanged. Object-specific emitters outside `DrawMetasprite`
 > 17,18) reads 02/06 on every learn. The centre restriction is
 > removed: the girl crosses off256 continuously (skin count
 > constant in replay), eyeball template hits are 0 in centre AND
-> margins (previously filled the west margin on a pan, live34
-> 3790). (b) Dialog left-edge dashes (live34 3065): band repaint at
+> margins (previously filled the west margin on a pan, live capture
+> 3790). (b) Dialog left-edge dashes (live capture 3065): band repaint at
 > rel1 painted decode over solid dialog blue on rows where the
 > pattern verdict and age test had not yet engaged. bank_ui now
 > also exempts a solid-fill row (background one flat colour where
@@ -5211,9 +5211,9 @@ centre unchanged. Object-specific emitters outside `DrawMetasprite`
 > in-row so never qualifies). Rel1 dialog diff 0 across the
 > replay's dialog window; frame logs identical.
 >
-> **CORRECTION 11 (live35: latch scoring axes; synth gate relaxed).**
+> **CORRECTION 11 (live capture: latch scoring axes; synth gate relaxed).**
 > (a) The doubling+seam-bar one-frame artefacts recur live-only
-> (live33 f2900, live35 f2927: identical signature, +68 magenta px,
+> (f2900, f2927: identical signature, +68 magenta px,
 > ghost offset (+2,-3) canvas px; absent headless). The SDL loop is
 > sequential (run, frame_end, show), so it is the latch pick: the
 > CORRECTION 9 scoring used whole-pair candidates {rule, prev,
@@ -5223,7 +5223,7 @@ centre unchanged. Object-specific emitters outside `DrawMetasprite`
 > 3, only when candidates differ, and logs scores under
 > CRYS_WS_SYN_TRACE (LATCHSCORE) for the next live occurrence.
 > (b) An overworld slime popped into the east margin only at
-> activation (live35 f3871, mid-margin; margin and gate healthy
+> activation (f3871, mid-margin; margin and gate healthy
 > before). The CORRECTION 10 $340==0 gate is relaxed to the
 > full-empty record ($340==0 AND $4E0==FF AND $3A0/$460/$480/$4A0
 > all zero -- the measured inactive-slot signature): a populated
@@ -5233,17 +5233,17 @@ centre unchanged. Object-specific emitters outside `DrawMetasprite`
 > under CRYS_WS_SYN_TRACE) record every uncaptured candidate's
 > record bytes for the next diagnosis. Frame logs identical.
 >
-> **CORRECTION 12 (live36: sprite Y bias; per-object spawn latency).**
+> **CORRECTION 12 (live capture: sprite Y bias; per-object spawn latency).**
 > (a) Painted sprites sat 1px above machine-drawn ones: anchors are
 > OAM Y coordinates (caller stores desired_y-1; PPU draws at
 > OAM_Y+1), and both capture and synth inherit the -1 -- invisible
 > while mask-covered in native cols, but a 1px step at the seam on
-> margin->native handoff (live36 replay: girl skin ytop 86 in
+> margin->native handoff (live-capture replay: girl skin ytop 86 in
 > margin vs 87 machine, stepping exactly at off8). Paint Y is now
 > anchor+1; replay ytop constant 87 across the seam. The earlier
 > anchor-vs-anchor offline checks could not see this (both sides
 > biased equally). (b) Ghost hair/doubled part for exactly the
-> animation-switch frame (live33 f2900, live35 f2927, live36 f3000:
+> animation-switch frame (f2900, f2927, f3000:
 > identical +68px, offset (+2,-3)): the per-part spawn-latency path
 > painted a new-animation part (new key) at the new emission's
 > anchor while the machine still showed the previous emission.
@@ -5252,7 +5252,7 @@ centre unchanged. Object-specific emitters outside `DrawMetasprite`
 > animation-change parts wait one frame and paint machine-aligned
 > via the snapshot. Latch scoring at those frames had already
 > picked correctly (5070/5120 at f601) -- not a latch fault.
-> (c) Behind-BG dapple shadows (live36 2833-2840): a green NPC
+> (c) Behind-BG dapple shadows (live capture 2833-2840): a green NPC
 > walking behind a roof at the west seam, head front / body behind
 > per-part priorities -- machine-faithful in native cols; margin
 > replication uses decode bg_v. Single-tile/column one-frame BG
@@ -5262,8 +5262,8 @@ centre unchanged. Object-specific emitters outside `DrawMetasprite`
 > Frame logs identical; dialog 124px (109 baseline + Y-shift
 > surface).
 >
-> **CORRECTION 13 (live37: fringe suppression + paint provenance).**
-> One-frame all-sprite doubling recurred (live37 f3357/f3494) with
+> **CORRECTION 13 (live capture: fringe suppression + paint provenance).**
+> One-frame all-sprite doubling recurred (f3357/f3494) with
 > latch pick exonerated again (LATCHSCORE 5072/5077 at both frames)
 > and paint list exonerated (snap1-only, counts normal; anchors
 > uniform per stamp in DUMP). Fringe pixels carry sprite palette
@@ -5290,7 +5290,7 @@ centre unchanged. Object-specific emitters outside `DrawMetasprite`
 > frame-pattern refresh would risk the scroll-phase wrong-bank
 > errors the cache exists to avoid, so it is accepted for now.
 >
-> **CORRECTION 4 (live19 wolves): the full Δ.** The borrow was
+> **CORRECTION 4 (live capture wolves): the full Δ.** The borrow was
 > only half of it: Δ = 16·($05 hi byte) + 16·borrow — the caller
 > subtracts scroll as a 256-based 16-bit value (`SBC $04` / `SBC
 > $05`, plus `SBC #$0F` on borrow, at `$8157`–`$8160` in bank
@@ -5304,7 +5304,7 @@ centre unchanged. Object-specific emitters outside `DrawMetasprite`
 > through both former jump frames after the fix; frame log
 > byte-identical; sprite-off A/B clean in cols 8–255.
 
-Verification (live4 vector + slot, headless present-out vs stock
+Verification (recorded vector + slot, headless present-out vs stock
 screenshots, `--ram-init zeros`): stationary camera, no input — **0
 centre pixels differ over 300 frames** (was 72,986 before the three
 protections). Diagonal crossing f2600–2699 — centre diffs confined to

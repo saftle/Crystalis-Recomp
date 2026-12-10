@@ -431,7 +431,7 @@ static const uint32_t *crys_present(void *ctx, int *width, int *height)
      * are PPU fill. With the widescreen compositor those columns carry
      * decoded world (the stripe paint), so deleting them cuts a moving
      * 8px slice out of the world at the seam -- measured: a door eaten
-     * progressively as it crossed, formed on both sides (live6
+     * progressively as it crossed, formed on both sides (live capture
      * f2609-2642). The canvas is no longer allocated +8 for the hole
      * (see crys_ws_enable), and l stays 0 on gate-declined frames too,
      * so the presented width never flips. */
@@ -1396,7 +1396,7 @@ static int crys_ws_paint(uint32_t *out, int width, int height, int native_x0,
         /* Native cols 8..255 only: cols 0..7 are the PPU left-fill --
          * on a declined frame there is no decode to replace them with,
          * and copying the fill through left a cream stripe between the
-         * black margin and the picture (measured live11 f2569, a 1x1
+         * black margin and the picture (measured on a live capture f2569, a 1x1
          * interior where the gate always declines). Solid black, like
          * every other outside area. */
         for (int y = 0; y < 240 && y < height; y++) {
@@ -1445,7 +1445,7 @@ static int crys_ws_paint(uint32_t *out, int width, int height, int native_x0,
                      * wrote (ownership: a part the machine culled in
                      * a clean centre column must show continuously,
                      * not flash with the dirty-column cadence --
-                     * measured live32 eyeball parts). keep_native
+                     * measured on a live capture eyeball parts). keep_native
                      * still wins (machine sprite / UI / bank content
                      * over a painted pixel). */
                     for (int px = 0; px < 8; px++) {
