@@ -1,4 +1,12 @@
-# Crystalis Recomp
+# Crystalis Recompilation
+
+<p align="center">
+  <img src="Screenshot_2026-12-09_16-34-23.png" alt="Crystalis gameplay in widescreen, recompiled build" width="640">
+  <br>
+  <img src="https://img.shields.io/github/license/saftle/Crystalis-Recomp?color=brightgreen" alt="License: PolyForm Noncommercial">
+  <img src="https://img.shields.io/badge/status-playable-success" alt="Status: Playable">
+  <img src="https://img.shields.io/badge/linux-lightgrey" alt="Linux">
+</p>
 
 **Crystalis** (*Nihon Tōken Densetsu: Ninja Ryūkenden*, NES, 1989) recompiled to
 native C and running on your PC.
@@ -769,7 +777,8 @@ assignees. It is an independent non-commercial fan project. *Crystalis* and all
 related material are the property of their respective rights holders. Trade,
 brand and product names are used only to identify the hardware and software
 recompiled here and to credit the tools it builds on, and remain the property of
-their respective owners. *Crystalis* is a trademark of its respective owner.
+their respective owners. *Crystalis* is a trademark of its respective owner. The
+screenshot above is for identification and to demonstrate the project's output.
 
 This repository contains no Crystalis ROM and no assets extracted from one; you
 must supply your own legally obtained copy.
@@ -789,7 +798,10 @@ This project was developed with the assistance of AI coding agents, which were
 used for the project scaffolding, the build and setup scripts, the configuration,
 and substantial parts of the documentation. The human maintainer directs the work,
 reviews the output, decides what ships, and is responsible for the contents of
-this repository.
+this repository. The verification gates are not decoration: this project's
+record is largely a record of instrumentation that reported success while
+measuring nothing — the failure mode AI-assisted code invites, and the reason
+every claim here is backed by a measurement rather than by reading the code.
 
 The upstream projects this builds on — NESRecomp, recomp-ui, MesenCE and the
 RetroPortingToolKit documentation — are not covered by this statement. Each
@@ -799,8 +811,14 @@ built, published by its own authors; the attribution is recorded in
 
 ### No game content
 
-No ROM, no extracted assets. The licence in this repository covers the source
-code here and grants no rights to the game itself. What a build produces is a
+No ROM, no extracted assets — no tiles, CHR, nametables, palettes, audio, or
+disassembly listings derived from the game's data. Addresses, sizes, hashes and
+layout descriptions only, which are facts about the cartridge rather than the
+game; the recompilation configuration keys its hooks by CRC32 rather than by
+ROM bytes for exactly this reason. (The header screenshot is the one deliberate
+exception: a presented frame, for identification — see above.) The licence in
+this repository covers the source code here and grants no rights to the game
+itself. What a build produces is a
 statically recompiled build of the original 6502 code, which is inherent to
 static recompilation. **No prebuilt binary is distributed here** — the generated
 C, the built executable and the build directory are all gitignored.
@@ -809,3 +827,13 @@ C, the built executable and the build directory are all gitignored.
 
 [PolyForm Noncommercial 1.0.0](LICENSE.md), with attribution in
 [`NOTICE.md`](NOTICE.md). The submodules carry their own licences.
+
+---
+
+<p align="center">
+  <sub><b>R.A.I.D. — Retro AI Development</b> · a Discord for AI-assisted retro reverse-engineering, decomp & recomp</sub>
+</p>
+
+<p align="center">
+  <a href="https://discord.gg/Ad9BwSzctP"><img src=".github/raid-discord.png" alt="Join the Retro AI Development (R.A.I.D.) Discord" width="200"></a>
+</p>
